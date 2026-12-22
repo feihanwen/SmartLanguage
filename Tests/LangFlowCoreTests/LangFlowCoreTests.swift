@@ -1,0 +1,1342 @@
+import CoreGraphics
+import Foundation
+import LangFlowCore
+import Testing
+
+@Suite("URLRuleMatcher")
+struct URLRuleMatcherTests {
+    @Test("Extracts clean host")
+    func extractHost() {
+        #expect(URLRuleMatcher.extractHost(from: "https://www.github.com/apple/swift") == "github.com")
+        #expect(URLRuleMatcher.extractHost(from: "https://gist.github.com/abc?tab=1") == "gist.github.com")
+        #expect(URLRuleMatcher.extractHost(from: "http://localhost:3000/home") == "localhost")
+        #expect(URLRuleMatcher.extractHost(from: "docs.google.com/spreadsheets") == "docs.google.com")
+        #expect(URLRuleMatcher.extractHost(from: "") == nil)
+        #expect(URLRuleMatcher.extractHost(from: "   ") == nil)
+    }
+
+    @Test("Matches domain and subdomains without superstring false positives")
+    func domainAndSubdomainMatching() {
+        let github = URLRule(pattern: "github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "en"))
+        let rules = [github]
+
+        #expect(URLRuleMatcher.match(urlString: "https://github.com/user/repo", rules: rules)?.id == github.id)
+        #expect(URLRuleMatcher.match(urlString: "https://gist.github.com/123", rules: rules)?.id == github.id)
+        #expect(URLRuleMatcher.match(urlString: "HTTPS://WWW.GITHUB.COM/", rules: rules)?.id == github.id)
+        #expect(URLRuleMatcher.match(urlString: "https://mygithub.com/test", rules: rules) == nil)
+    }
+
+    @Test("Prioritizes most specific domain and path")
+    func domainNormalizationAndPathSpecificity() {
+        let parent = URLRule(pattern: "google.com", matchMode: .domain, strategy: .fixed(inputSourceID: "en"))
+        let sheets = URLRule(pattern: "https://docs.google.com/spreadsheets/", matchMode: .domain, strategy: .fixed(inputSourceID: "zh"))
+        let docs = URLRule(pattern: "docs.google.com", matchMode: .domain, strategy: .fixed(inputSourceID: "ja"))
+        let rules = [parent, sheets, docs]
+
+        #expect(URLRuleMatcher.match(urlString: "https://docs.google.com/spreadsheets/d/123", rules: rules)?.id == sheets.id)
+        #expect(URLRuleMatcher.match(urlString: "https://docs.google.com/document/d/456", rules: rules)?.id == docs.id)
+        #expect(URLRuleMatcher.match(urlString: "https://www.google.com/search?q=swift", rules: rules)?.id == parent.id)
+    }
+
+    @Test("Supports prefix, contains, and skips disabled rules")
+    func prefixContainsAndDisabledRules() {
+        let disabled = URLRule(pattern: "zhihu.com", matchMode: .domain, strategy: .fixed(inputSourceID: "zh"), isEnabled: false)
+        let prefix = URLRule(pattern: "https://internal.corp/zh", matchMode: .prefix, strategy: .fixed(inputSourceID: "zh"))
+        let contains = URLRule(pattern: "zhihu", matchMode: .contains, strategy: .fixed(inputSourceID: "zh"))
+        let rules = [disabled, prefix, contains]
+
+        #expect(URLRuleMatcher.match(urlString: "https://internal.corp/zh/docs", rules: rules)?.id == prefix.id)
+        #expect(URLRuleMatcher.match(urlString: "https://www.zhihu.com/question/1", rules: rules)?.id == contains.id)
+    }
+}
+
+@Suite("RuleResolver")
+struct RuleResolverTests {
+    @Test("Paused overrides all rules")
+    func pausedOverridesEverything() {
+        let config = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.apple.Terminal", appName: "Terminal", strategy: .fixed(inputSourceID: "en"))],
+            urlRules: [URLRule(pattern: "github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "en"))],
+            fallbackStrategy: .fixed(inputSourceID: "zh")
+        )
+        let ctx = SwitchContext(bundleIdentifier: "com.apple.Terminal", urlString: "https://github.com", isSupportedBrowser: true)
+        let decision = RuleResolver.resolve(context: ctx, config: config, memory: [:], isPaused: true)
+
+        #expect(decision.targetInputSourceID == nil)
+        #expect(decision.origin == .paused)
+    }
+
+    @Test("URL rule overrides app rule and miss falls back to app rule")
+    func browserURLOverridesAppRuleAndMissFallsBackToAppRule() {
+        let zhRule = URLRule(pattern: "zhihu.com", matchMode: .domain, strategy: .fixed(inputSourceID: "zh"))
+        let config = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.google.Chrome", appName: "Chrome", strategy: .fixed(inputSourceID: "en"))],
+            urlRules: [zhRule],
+            fallbackStrategy: .keepCurrent,
+            browserRulesEnabled: true
+        )
+
+        let zhCtx = SwitchContext(bundleIdentifier: "com.google.Chrome", urlString: "https://www.zhihu.com", isSupportedBrowser: true)
+        let zhDecision = RuleResolver.resolve(context: zhCtx, config: config, memory: [:], isPaused: false)
+        #expect(zhDecision.targetInputSourceID == "zh")
+        #expect(zhDecision.origin == .urlRule(zhRule.id))
+
+        let otherCtx = SwitchContext(bundleIdentifier: "com.google.Chrome", urlString: "https://example.com", isSupportedBrowser: true)
+        let otherDecision = RuleResolver.resolve(context: otherCtx, config: config, memory: [:], isPaused: false)
+        #expect(otherDecision.targetInputSourceID == "en")
+        #expect(otherDecision.origin == .appRule("com.google.Chrome"))
+    }
+
+    @Test("Applies keepCurrent, fixed, and rememberLast fallbacks")
+    func fallbackStrategies() {
+        let ctx = SwitchContext(bundleIdentifier: "com.unknown.app")
+
+        let keep = RuleResolver.resolve(context: ctx, config: AppConfig(fallbackStrategy: .keepCurrent), memory: [:], isPaused: false)
+        #expect(keep.targetInputSourceID == nil)
+        #expect(keep.origin == .fallback)
+
+        let fixed = RuleResolver.resolve(context: ctx, config: AppConfig(fallbackStrategy: .fixed(inputSourceID: "en")), memory: [:], isPaused: false)
+        #expect(fixed.targetInputSourceID == "en")
+
+        var memory: [String: String] = [:]
+        let rememberEmpty = RuleResolver.resolve(context: ctx, config: AppConfig(fallbackStrategy: .rememberLast), memory: memory, isPaused: false)
+        #expect(rememberEmpty.targetInputSourceID == nil)
+
+        RuleResolver.recordManualSelection(inputSourceID: "fr", contextKey: rememberEmpty.contextKey, memory: &memory)
+        let rememberHit = RuleResolver.resolve(context: ctx, config: AppConfig(fallbackStrategy: .rememberLast), memory: memory, isPaused: false)
+        #expect(rememberHit.targetInputSourceID == "fr")
+    }
+
+    @Test("Respects ignore strategy")
+    func ignoreStrategy() {
+        let config = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.game.app", appName: "Game", strategy: .ignore)],
+            fallbackStrategy: .fixed(inputSourceID: "en")
+        )
+        let decision = RuleResolver.resolve(context: SwitchContext(bundleIdentifier: "com.game.app"), config: config, memory: [:], isPaused: false)
+        #expect(decision.targetInputSourceID == nil)
+        #expect(decision.origin == .ignored)
+    }
+}
+
+@Suite("BadgeFormatter")
+struct BadgeFormatterTests {
+    @Test("Formats badges for all major macOS languages and scripts")
+    func allMajorMacOSLanguages() {
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.ABC", localizedName: "ABC", languages: ["en"]) == "EN")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.SCIM.ITABC", localizedName: "Pinyin - Simplified", languages: ["zh-Hans"]) == "中")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.TCIM.Zhuyin", localizedName: "Zhuyin", languages: ["zh-Hant"]) == "繁")
+        #expect(BadgeFormatter.shortBadge(id: "im.rime.inputmethod.Squirrel.Rime", localizedName: "鼠须管", languages: ["zh-Hans"]) == "鼠")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese", localizedName: "Hiragana", languages: ["ja"]) == "あ")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.Katakana", localizedName: "Katakana", languages: ["ja"]) == "ア")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.Korean.2SetKorean", localizedName: "2-Set Korean", languages: ["ko"]) == "한")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.French", localizedName: "French", languages: ["fr"]) == "FR")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.German", localizedName: "German", languages: ["de"]) == "DE")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Spanish", localizedName: "Spanish", languages: ["es"]) == "ES")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Russian", localizedName: "Russian", languages: ["ru"]) == "RU")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Arabic", localizedName: "Arabic", languages: ["ar"]) == "AR")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Hebrew", localizedName: "Hebrew", languages: ["he"]) == "HE")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Thai", localizedName: "Thai", languages: ["th"]) == "TH")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.inputmethod.VietnameseIM.VietnameseSimpleTelex", localizedName: "Simple Telex", languages: ["vi"]) == "VI")
+        #expect(BadgeFormatter.shortBadge(id: "com.apple.keylayout.Devanagari", localizedName: "Devanagari", languages: ["hi"]) == "HI")
+        #expect(BadgeFormatter.shortBadge(id: "com.custom.layout", localizedName: "Custom", languages: []) == "CU")
+    }
+}
+
+@Suite("RuleStore")
+struct RuleStoreTests {
+    @Test("Round-trips JSON config and recovers from corrupt files")
+    func saveLoadRoundTripAndCorruptRecovery() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let store = RuleStore(configURL: configURL)
+
+        #expect(store.load() == .default)
+
+        let custom = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.microsoft.VSCode", appName: "VS Code", strategy: .fixed(inputSourceID: "com.apple.keylayout.ABC"))],
+            urlRules: [URLRule(pattern: "github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "com.apple.keylayout.ABC"))],
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true,
+            cjkWorkaroundEnabled: false,
+            menuBarStyle: .minimalIcon
+        )
+        #expect(store.save(custom))
+        #expect(store.load() == custom)
+
+        try Data("not valid json {{{".utf8).write(to: configURL)
+        #expect(store.load() == .default)
+    }
+
+    @Test("Decodes legacy config JSON containing removed hudSettings key")
+    func decodesLegacyConfigWithHUDSettings() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let legacyJSON = """
+        {
+          "version": 1,
+          "appRules": [
+            {
+              "bundleIdentifier": "com.apple.Terminal",
+              "appName": "Terminal",
+              "isEnabled": true,
+              "strategy": {
+                "type": "fixed",
+                "inputSourceID": "com.apple.keylayout.ABC"
+              }
+            }
+          ],
+          "urlRules": [],
+          "fallbackStrategy": { "type": "keepCurrent" },
+          "browserRulesEnabled": true,
+          "cjkWorkaroundEnabled": true,
+          "menuBarStyle": "dynamicBadge",
+          "hudSettings": {
+            "duration": 0.8,
+            "isEnabled": true,
+            "showFullName": true
+          }
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: configURL)
+        let loaded = RuleStore(configURL: configURL).load()
+        #expect(loaded.appRules.count == 1)
+        #expect(loaded.appRules[0].bundleIdentifier == "com.apple.Terminal")
+        #expect(loaded.menuBarStyle == .dynamicBadge)
+        #expect(loaded.browserRulesEnabled == true)
+        #expect(loaded.fallbackStrategy == .keepCurrent)
+        #expect(loaded.typingKeyTriggerEnabled == true)
+        #expect(loaded.hideSystemCursorIndicator == true)
+        #expect(loaded.notchHUD == NotchHUDSettings())
+    }
+
+    @Test("Default fallback strategy is rememberLast and memory.json round-trips with corrupt recovery")
+    func defaultFallbackAndMemoryStoreRoundTrip() throws {
+        #expect(AppConfig.default.fallbackStrategy == .rememberLast)
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let store = RuleStore(configURL: configURL)
+        #expect(store.loadMemory().isEmpty)
+
+        let sampleMemory: [String: String] = [
+            "app:com.apple.Notes": "com.apple.inputmethod.SCIM.ITABC",
+            "app:com.apple.Terminal": "com.apple.keylayout.ABC"
+        ]
+        #expect(store.saveMemory(sampleMemory))
+        #expect(store.loadMemory() == sampleMemory)
+
+        try Data("broken-memory {{{".utf8).write(to: store.memoryURL)
+        #expect(store.loadMemory().isEmpty)
+    }
+
+    @Test("Decodes config JSON with custom NotchHUDSettings")
+    func decodesNotchHUDSettings() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let store = RuleStore(configURL: configURL)
+        let custom = AppConfig(
+            fallbackStrategy: .rememberLast,
+            typingKeyTriggerEnabled: false,
+            hideSystemCursorIndicator: false,
+            notchHUD: NotchHUDSettings(
+                isEnabled: true,
+                side: .right,
+                size: .compact,
+                glowEffect: .both,
+                customSourceColors: ["com.apple.keylayout.ABC": "#12ABEF"]
+            )
+        )
+        #expect(store.save(custom))
+        let loaded = store.load()
+        #expect(loaded == custom)
+    }
+
+    @Test("NotchColorPalette defaults, custom overrides, and hex normalization")
+    func notchColorPaletteTests() {
+        let zh = InputSourceDescriptor(id: "com.apple.inputmethod.SCIM.ITABC", localizedName: "Pinyin", languages: ["zh-Hans"], isInputMode: true)
+        let en = InputSourceDescriptor(id: "com.apple.keylayout.ABC", localizedName: "ABC", languages: ["en"])
+        let ja = InputSourceDescriptor(id: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese", localizedName: "Hiragana", languages: ["ja"], isInputMode: true)
+
+        #expect(NotchColorPalette.defaultHex(for: zh) == "#FF9F0A")
+        #expect(NotchColorPalette.defaultHex(for: en) == "#5AC8FA")
+        #expect(NotchColorPalette.defaultHex(for: ja) == "#FF6B8A")
+        #expect(NotchColorPalette.normalizeHex("ff00aa") == "#FF00AA")
+        #expect(NotchColorPalette.normalizeHex("#123456") == "#123456")
+        #expect(NotchColorPalette.normalizeHex("invalid") == nil)
+        #expect(NotchColorPalette.resolvedHex(for: en, customColors: [en.id: "00ff88"]) == "#00FF88")
+        #expect(NotchColorPalette.resolvedHex(for: zh, customColors: [zh.id: "bad"]) == "#FF9F0A")
+        #expect(NotchColorPalette.hexString(r: 1.0, g: 0.0, b: 0.5) == "#FF0080")
+    }
+}
+
+@Suite("InputElementClassifier")
+struct InputElementClassifierTests {
+    @Test("Accepts standard single-line and combo input fields")
+    func acceptsDirectInputFields() {
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextField")))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXSearchField")))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXComboBox")))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextField", subrole: "AXSearchField")))
+    }
+
+    @Test("Accepts AXTextArea by default while rejecting explicitly disabled or read-only text areas")
+    func textAreaClassification() {
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", isEditable: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", isValueSettable: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", isSelectedTextSettable: true)))
+        // Terminal.app / WeChat / Electron style: minimal attributes exposed
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", hasInsertionPointLineNumber: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea")))
+        // Explicitly read-only or disabled must still be rejected
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", isEditable: false, isValueSettable: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextArea", isEnabled: false)))
+    }
+
+    @Test("Rejects password fields, disabled inputs, and non-input controls")
+    func rejectsPasswordsDisabledAndStaticElements() {
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextField", subrole: "AXSecureTextField")))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXTextField", isEnabled: false)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXStaticText", isEditable: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXButton")))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXWindow")))
+    }
+
+    @Test("Handles contenteditable generic containers and text-input role descriptions")
+    func contentEditableContainers() {
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isEditable: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isValueSettable: true, hasSelectedTextRange: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", roleDescription: "text entry area")))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", roleDescription: "文本框")))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isEditable: false)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup")))
+    }
+
+    @Test("I-Beam fallback allows opaque editor surfaces and blocks explicit non-input controls")
+    func iBeamFallbackRules() {
+        #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: nil, focusedRole: nil))
+        #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXWindow", focusedRole: "AXWindow"))
+        #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXUnknown", focusedRole: nil))
+        #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXGroup", focusedRole: "AXGroup"))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXStaticText", focusedRole: "AXWebArea"))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXButton", focusedRole: nil))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXTitleBar", focusedRole: nil))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXToolbar", focusedRole: nil))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXTab", focusedRole: nil))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXLink", focusedRole: nil))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXGroup", focusedRole: "AXStaticText"))
+    }
+}
+
+@Suite("InputFocusStateMachine")
+struct InputFocusStateMachineTests {
+    @Test("App activation alone never switches input source")
+    func appActivationDoesNotSwitch() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.google.antigravity", now: 10.0) == .noAction)
+    }
+
+    @Test("Cmd+Tab focus restoration within grace window is suppressed")
+    func cmdTabRestorationSuppressed() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.google.antigravity", now: 10.0) == .noAction)
+        #expect(sm.axFocusChanged(
+            now: 10.10,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil
+        ) == .noAction)
+    }
+
+    @Test("Clicking inactive app title bar does not switch")
+    func titleBarClickDoesNotSwitch() {
+        var sm = InputFocusStateMachine()
+        sm.recordMouseClick(now: 10.00)
+        #expect(sm.appActivated(bundleID: "com.google.GeminiMacOS", now: 10.02) == .noAction)
+        #expect(sm.axFocusChanged(
+            now: 10.08,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: 1
+        ) == .noAction)
+        #expect(sm.mouseClicked(
+            clickID: 1,
+            now: 10.09,
+            hitEditableInput: false,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: false,
+            isSameElementAsActive: false
+        ) == .noAction)
+    }
+
+    @Test("Direct click into inactive app input triggers once without duplicate")
+    func directClickIntoInactiveAppTriggersOnce() {
+        var sm = InputFocusStateMachine()
+        sm.recordMouseClick(now: 20.00)
+        #expect(sm.appActivated(bundleID: "com.google.antigravity", now: 20.01) == .noAction)
+
+        // AX focus arrives first inside grace window with click confirmed inside element
+        #expect(sm.axFocusChanged(
+            now: 20.04,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: true,
+            latestClickID: 5
+        ) == .triggerSwitch)
+
+        // Mouse settle check for same clickID must not trigger a second switch
+        #expect(sm.mouseClicked(
+            clickID: 5,
+            now: 20.07,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: true
+        ) == .noAction)
+    }
+
+    @Test("Repeated clicks in same input preserve manual switch until blur and re-focus")
+    func sameElementRespectsManualSwitchUntilRefocus() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.google.antigravity", now: 10.0) == .noAction)
+
+        // First click inside already-focused input box triggers switch
+        #expect(sm.mouseClicked(
+            clickID: 1,
+            now: 11.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: false
+        ) == .triggerSwitch)
+
+        // Subsequent click in the same input box must NOT override manual language switch
+        #expect(sm.mouseClicked(
+            clickID: 2,
+            now: 14.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: true
+        ) == .noAction)
+
+        // Blur (click non-input / leave focus)
+        #expect(sm.axFocusChanged(
+            now: 15.0,
+            isEditableInput: false,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: 3
+        ) == .noAction)
+
+        // Re-focus triggers again
+        #expect(sm.mouseClicked(
+            clickID: 4,
+            now: 16.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: false
+        ) == .triggerSwitch)
+    }
+
+    @Test("Keyboard focus shortcut after grace window triggers switch")
+    func keyboardShortcutFocusTriggers() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.google.Chrome", now: 30.0) == .noAction)
+        #expect(sm.axFocusChanged(
+            now: 31.0,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil
+        ) == .triggerSwitch)
+    }
+
+    @Test("Browser context change resets session without switching until next input focus")
+    func browserContextChangeResetsSession() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.google.Chrome", now: 10.0) == .noAction)
+        #expect(sm.mouseClicked(
+            clickID: 1,
+            now: 11.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: false
+        ) == .triggerSwitch)
+
+        #expect(sm.browserContextChanged() == .noAction)
+
+        #expect(sm.mouseClicked(
+            clickID: 2,
+            now: 12.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: true
+        ) == .triggerSwitch)
+    }
+}
+
+@Suite("ScreenCoordinateConverter & BrowserURLNormalizer")
+struct CoordinateAndURLNormalizerTests {
+    @Test("Converts Cocoa global coordinates to Quartz across multi-monitor layouts")
+    func cocoaToQuartzConversion() {
+        // Single display (1440x900)
+        #expect(ScreenCoordinateConverter.cocoaToQuartz(point: CGPoint(x: 200, y: 700), primaryScreenHeight: 900) == CGPoint(x: 200, y: 200))
+        // Secondary display placed above primary (Cocoa y > 900 -> negative Quartz y)
+        #expect(ScreenCoordinateConverter.cocoaToQuartz(point: CGPoint(x: 300, y: 1200), primaryScreenHeight: 900) == CGPoint(x: 300, y: -300))
+        // Secondary display placed to the right and below primary (Cocoa y < 0 -> Quartz y > 900)
+        #expect(ScreenCoordinateConverter.cocoaToQuartz(point: CGPoint(x: 1900, y: -150), primaryScreenHeight: 900) == CGPoint(x: 1900, y: 1050))
+    }
+
+    @Test("Normalizes valid URLs and bare hosts while rejecting search text and empty strings")
+    func urlNormalization() {
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("https://github.com/apple/swift") == "https://github.com/apple/swift")
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("  github.com/apple/swift  ") == "github.com/apple/swift")
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("localhost:3000/dashboard") == "localhost:3000/dashboard")
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("hello world") == nil)
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("   ") == nil)
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("about:blank") == nil)
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("javascript:void(0)") == nil)
+        #expect(BrowserURLNormalizer.normalizeCandidateURL("file:///Users/test/index.html") == nil)
+    }
+}
+
+@Suite("KeyboardTrigger & EphemeralDomainMemory")
+struct KeyboardTriggerAndMemoryTests {
+    @Test("Classifies printable typing keys vs shortcuts and navigation keys")
+    func printableTypingKeyClassification() {
+        // Letters, digits, punctuation (with or without Shift)
+        #expect(InputElementClassifier.isPrintableTypingKey(keyCode: 0, hasCommandControlOrOption: false))   // A
+        #expect(InputElementClassifier.isPrintableTypingKey(keyCode: 45, hasCommandControlOrOption: false))  // N
+        #expect(InputElementClassifier.isPrintableTypingKey(keyCode: 18, hasCommandControlOrOption: false))  // 1
+        #expect(InputElementClassifier.isPrintableTypingKey(keyCode: 43, hasCommandControlOrOption: false))  // ,
+        #expect(InputElementClassifier.isPrintableTypingKey(keyCode: 82, hasCommandControlOrOption: false))  // Numpad 0
+
+        // Shortcuts with Cmd / Ctrl / Opt must pass through
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 8, hasCommandControlOrOption: true))   // Cmd+C
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 13, hasCommandControlOrOption: true))  // Cmd+W
+
+        // Navigation, whitespace, control, function keys must pass through
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 49, hasCommandControlOrOption: false)) // Space
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 36, hasCommandControlOrOption: false)) // Return
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 48, hasCommandControlOrOption: false)) // Tab
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 53, hasCommandControlOrOption: false)) // Esc
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 51, hasCommandControlOrOption: false)) // Delete
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 123, hasCommandControlOrOption: false)) // Left arrow
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 126, hasCommandControlOrOption: false)) // Up arrow
+        #expect(!InputElementClassifier.isPrintableTypingKey(keyCode: 122, hasCommandControlOrOption: false)) // F1
+    }
+
+    @Test("Allows keyboard trigger on editable inputs and opaque non-browser canvases while blocking passwords and webpage reading")
+    func keyboardTypingTargetRules() {
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXTextArea"), isSupportedBrowser: false))
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXTextField"), isSupportedBrowser: true))
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXGroup", isEditable: true), isSupportedBrowser: true))
+
+        // Passwords & disabled/read-only blocked everywhere
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXTextField", subrole: "AXSecureTextField"), isSupportedBrowser: false))
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXTextArea", isEditable: false), isSupportedBrowser: false))
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXTextArea", isEnabled: false), isSupportedBrowser: true))
+
+        // Webpage reading (YouTube / Vimium shortcuts) blocked
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXWebArea"), isSupportedBrowser: true))
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXStaticText"), isSupportedBrowser: true))
+        #expect(!InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: nil, isSupportedBrowser: true))
+
+        // Non-browser opaque GPU canvas allowed (e.g. Zed / Ghostty)
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXWindow"), isSupportedBrowser: false))
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: AXElementAttributes(role: "AXUnknown"), isSupportedBrowser: false))
+        #expect(InputElementClassifier.allowsKeyboardTypingTrigger(focusedAttrs: nil, isSupportedBrowser: false))
+    }
+
+    @Test("State machine handles first-keystroke trigger, same-language fast path, and respects mid-typing manual switch")
+    func typingKeyStateMachineFlow() {
+        var sm = InputFocusStateMachine()
+        #expect(sm.appActivated(bundleID: "com.tencent.xinWeChat", now: 1.0) == .noAction)
+
+        // First printable key when language differs -> interceptAndSwitch
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: true) == .interceptAndSwitch)
+        // Follow-up keys -> passThrough
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: true) == .passThrough)
+
+        // New app activation where language already matches -> markSessionWithoutSwitch (0ms)
+        #expect(sm.appActivated(bundleID: "com.apple.Terminal", now: 5.0) == .noAction)
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: false) == .markSessionWithoutSwitch)
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: true) == .passThrough)
+
+        // After clicking an input box, typing passes through without double triggering
+        #expect(sm.appActivated(bundleID: "com.apple.Notes", now: 9.0) == .noAction)
+        #expect(sm.mouseClicked(
+            clickID: 1,
+            now: 9.5,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: false
+        ) == .triggerSwitch)
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: true) == .passThrough)
+
+        // Browser tab change resets session so next direct typing triggers again
+        #expect(sm.browserContextChanged() == .noAction)
+        #expect(sm.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: true) == .interceptAndSwitch)
+    }
+
+    @Test("BoundedContextMemory prevents read-only pollution, enforces LRU caps, and prunes closed browser domains")
+    func boundedMemoryAntiPollutionAndPruning() {
+        var mem = BoundedContextMemory(maxAppEntries: 3, maxEphemeralDomainEntries: 2)
+
+        // 1. Typing without manual switch records on leave
+        mem.enterContext("app:com.apple.Notes")
+        mem.confirmInputInteraction(effectiveSourceID: "zh")
+        mem.leaveCurrentContext(currentSourceID: "zh")
+        #expect(mem.inputSourceID(for: "app:com.apple.Notes") == "zh")
+        #expect(mem.isDirty)
+        mem.markPersisted()
+
+        // 2. Read-only visit must NOT overwrite existing memory
+        mem.enterContext("app:com.apple.Notes")
+        mem.leaveCurrentContext(currentSourceID: "en")
+        #expect(mem.inputSourceID(for: "app:com.apple.Notes") == "zh")
+        #expect(!mem.isDirty)
+
+        // 3. Manual switch immediately updates memory
+        mem.enterContext("app:com.apple.Notes")
+        mem.recordManualSwitch(sourceID: "fr")
+        #expect(mem.inputSourceID(for: "app:com.apple.Notes") == "fr")
+
+        // 4. App LRU cap (max 3) evicts least recently used
+        mem.enterContext("app:a"); mem.recordManualSwitch(sourceID: "en")
+        mem.enterContext("app:b"); mem.recordManualSwitch(sourceID: "en")
+        mem.enterContext("app:c"); mem.recordManualSwitch(sourceID: "en")
+        #expect(mem.appEntries.count == 3)
+        #expect(mem.inputSourceID(for: "app:com.apple.Notes") == nil)
+
+        // 5. Ephemeral domain LRU cap (max 2) & excluded from persisted export
+        let k1 = RuleResolver.ephemeralDomainContextKey(browserBundleID: "com.google.Chrome", host: "a.com")
+        let k2 = RuleResolver.ephemeralDomainContextKey(browserBundleID: "com.google.Chrome", host: "b.com")
+        let k3 = RuleResolver.ephemeralDomainContextKey(browserBundleID: "com.google.Chrome", host: "c.com")
+        mem.enterContext(k1); mem.recordManualSwitch(sourceID: "zh")
+        mem.enterContext(k2); mem.recordManualSwitch(sourceID: "en")
+        mem.enterContext(k3); mem.recordManualSwitch(sourceID: "ja")
+        #expect(mem.domainEntries.count == 2)
+        #expect(mem.inputSourceID(for: k1) == nil)
+        #expect(mem.inputSourceID(for: k2) == "en")
+        #expect(mem.inputSourceID(for: k3) == "ja")
+        #expect(mem.exportPersistedAppMemory().keys.allSatisfy { !$0.hasPrefix("domain:") })
+
+        // 6. Prune closed domains keeps only still-open hosts
+        mem.pruneBrowserDomains(browserBundleID: "com.google.Chrome", activeHosts: ["b.com"])
+        #expect(mem.inputSourceID(for: k2) == "en")
+        #expect(mem.inputSourceID(for: k3) == nil)
+
+        // 7. Browser termination clears all domains for that browser
+        mem.clearBrowserDomains(browserBundleID: "com.google.Chrome")
+        #expect(!mem.hasEphemeralDomains(for: "com.google.Chrome"))
+    }
+
+    @Test("RuleResolver respects priority with ephemeral domain memory")
+    func ruleResolverEphemeralDomainPriority() {
+        let explicitURL = URLRule(pattern: "github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "en"))
+        let chromeKey = RuleResolver.ephemeralDomainContextKey(browserBundleID: "com.google.Chrome", host: "zhihu.com")
+        let memory = [chromeKey: "zh"]
+
+        // Fallback rememberLast -> uses ephemeral domain memory when no URL/app rule
+        let defaultConfig = AppConfig(urlRules: [explicitURL], fallbackStrategy: .rememberLast, browserRulesEnabled: true)
+        let zhihuCtx = SwitchContext(bundleIdentifier: "com.google.Chrome", urlString: "https://www.zhihu.com/question/1", isSupportedBrowser: true)
+        let zhihuDecision = RuleResolver.resolve(context: zhihuCtx, config: defaultConfig, memory: memory, isPaused: false)
+        #expect(zhihuDecision.contextKey == chromeKey)
+        #expect(zhihuDecision.targetInputSourceID == "zh")
+
+        // Explicit URL rule still overrides ephemeral domain memory
+        let ghCtx = SwitchContext(bundleIdentifier: "com.google.Chrome", urlString: "https://github.com/apple/swift", isSupportedBrowser: true)
+        let ghDecision = RuleResolver.resolve(context: ghCtx, config: defaultConfig, memory: memory, isPaused: false)
+        #expect(ghDecision.targetInputSourceID == "en")
+        #expect(ghDecision.origin == .urlRule(explicitURL.id))
+
+        // Explicit fixed app rule overrides ephemeral domain memory for unconfigured sites
+        let fixedChromeConfig = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.google.Chrome", appName: "Chrome", strategy: .fixed(inputSourceID: "en"))],
+            urlRules: [explicitURL],
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true
+        )
+        let fixedDecision = RuleResolver.resolve(context: zhihuCtx, config: fixedChromeConfig, memory: memory, isPaused: false)
+        #expect(fixedDecision.targetInputSourceID == "en")
+        #expect(fixedDecision.origin == .appRule("com.google.Chrome"))
+    }
+}
+
+@Suite("InputSourceSwitchPolicy")
+struct InputSourceSwitchPolicyTests {
+    @Test("Flush bounce only triggers for IME -> different IME transitions")
+    func flushBouncePolicy() {
+        // 2-language: ABC (layout) -> Pinyin (IME): NO bounce
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: false,
+            targetIsIME: true,
+            useIMEWorkaround: true,
+            hasFlushLayout: true,
+            targetIsFlushLayout: false
+        ))
+
+        // 3-language: Spanish - ISO (layout) -> Pinyin (IME): NO bounce!
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: false,
+            targetIsIME: true,
+            useIMEWorkaround: true,
+            hasFlushLayout: true,
+            targetIsFlushLayout: false
+        ))
+
+        // Layout -> Layout (Spanish -> ABC): NO bounce
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: false,
+            targetIsIME: false,
+            useIMEWorkaround: true,
+            hasFlushLayout: true,
+            targetIsFlushLayout: true
+        ))
+
+        // IME -> Layout (Pinyin -> Spanish / ABC): NO bounce
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: true,
+            targetIsIME: false,
+            useIMEWorkaround: true,
+            hasFlushLayout: true,
+            targetIsFlushLayout: false
+        ))
+
+        // IME -> different IME (Pinyin -> Hiragana) with workaround enabled: bounce
+        #expect(InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: true,
+            targetIsIME: true,
+            useIMEWorkaround: true,
+            hasFlushLayout: true,
+            targetIsFlushLayout: false
+        ))
+
+        // IME -> different IME with workaround disabled: NO bounce
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: true,
+            targetIsIME: true,
+            useIMEWorkaround: false,
+            hasFlushLayout: true,
+            targetIsFlushLayout: false
+        ))
+
+        // IME -> different IME without flush layout: NO bounce
+        #expect(!InputSourceSwitchPolicy.shouldUseIMEFlushBounce(
+            previousIsIME: true,
+            targetIsIME: true,
+            useIMEWorkaround: true,
+            hasFlushLayout: false,
+            targetIsFlushLayout: false
+        ))
+    }
+
+    @Test("Programmatic switch classification checks both suppression window and target ID")
+    func programmaticClassification() {
+        let now = Date(timeIntervalSince1970: 1000)
+        let activeWindow = now.addingTimeInterval(0.20)
+        let expiredWindow = now.addingTimeInterval(-0.05)
+
+        // Exact expected target inside suppression window -> programmatic
+        #expect(InputSourceSwitchPolicy.isProgrammaticChange(
+            currentID: "com.apple.inputmethod.SCIM.ITABC",
+            expectedTargetID: "com.apple.inputmethod.SCIM.ITABC",
+            now: now,
+            suppressionUntil: activeWindow
+        ))
+
+        // Different source inside suppression window (manual switch!) -> NOT programmatic
+        #expect(!InputSourceSwitchPolicy.isProgrammaticChange(
+            currentID: "com.apple.keylayout.Spanish-ISO",
+            expectedTargetID: "com.apple.inputmethod.SCIM.ITABC",
+            now: now,
+            suppressionUntil: activeWindow
+        ))
+
+        // Matching target after suppression window expired -> NOT programmatic
+        #expect(!InputSourceSwitchPolicy.isProgrammaticChange(
+            currentID: "com.apple.inputmethod.SCIM.ITABC",
+            expectedTargetID: "com.apple.inputmethod.SCIM.ITABC",
+            now: now,
+            suppressionUntil: expiredWindow
+        ))
+
+        // Nil expected target -> NOT programmatic
+        #expect(!InputSourceSwitchPolicy.isProgrammaticChange(
+            currentID: "com.apple.keylayout.ABC",
+            expectedTargetID: nil,
+            now: now,
+            suppressionUntil: activeWindow
+        ))
+    }
+}
+
+@Suite("OptionA & B1/B2/B3 Models and Clamping")
+struct OptionAAndEnhancementsTests {
+    @Test("AppConfig defaults follow Option A with B1/B2/B3 opt-in off")
+    func defaultConfigValues() {
+        let def = AppConfig.default
+        #expect(def.menuBarStyle == .minimalIcon)
+        #expect(def.hideNativeMenuBarInputIndicator == false)
+        #expect(def.notchHUD.isPersistent == false)
+        #expect(def.floatingIndicator.isEnabled == false)
+        #expect(def.floatingIndicator.corner == .topRight)
+        #expect(def.peekShortcut.isEnabled == false)
+        #expect(def.peekShortcut.keyCode == PeekShortcutSettings.defaultKeyCode)
+        #expect(def.peekShortcut.modifiers == [.control, .option])
+        #expect(def.peekShortcut.displayString == "⌃⌥L")
+    }
+
+    @Test("Round-trips B1/B2/B3 and hideNativeMenuBarInputIndicator with backwards-compatible legacy decode")
+    func roundTripAndLegacyDecode() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let store = RuleStore(configURL: configURL)
+
+        let custom = AppConfig(
+            menuBarStyle: .dynamicBadge,
+            hideNativeMenuBarInputIndicator: true,
+            notchHUD: NotchHUDSettings(isEnabled: true, side: .left, size: .compact, glowEffect: .borderFlash, customSourceColors: [:], isPersistent: true),
+            floatingIndicator: FloatingIndicatorSettings(isEnabled: true, corner: .bottomLeft, opacity: 0.72),
+            peekShortcut: PeekShortcutSettings(isEnabled: true, keyCode: 40, modifiers: [.command, .shift])
+        )
+        #expect(store.save(custom))
+        let loaded = store.load()
+        #expect(loaded == custom)
+        #expect(loaded.peekShortcut.displayString == "⇧⌘K")
+
+        // Opacity clamping
+        let clampedLow = FloatingIndicatorSettings(isEnabled: true, corner: .topLeft, opacity: 0.1)
+        let clampedHigh = FloatingIndicatorSettings(isEnabled: true, corner: .topRight, opacity: 1.5)
+        #expect(clampedLow.opacity == 0.4)
+        #expect(clampedHigh.opacity == 1.0)
+
+        // Legacy JSON lacking all newly added keys
+        let legacyJSON = """
+        {
+          "version": 1,
+          "appRules": [],
+          "urlRules": [],
+          "fallbackStrategy": { "type": "rememberLast" },
+          "browserRulesEnabled": true,
+          "cjkWorkaroundEnabled": true
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: configURL)
+        let legacyLoaded = store.load()
+        #expect(legacyLoaded.menuBarStyle == .minimalIcon)
+        #expect(legacyLoaded.hideNativeMenuBarInputIndicator == false)
+        #expect(legacyLoaded.notchHUD.isPersistent == false)
+        #expect(legacyLoaded.floatingIndicator.isEnabled == false)
+        #expect(legacyLoaded.peekShortcut.isEnabled == false)
+    }
+
+    @Test("NotchAnchorClamper prevents extreme overlays from crushing wing space")
+    func notchAnchorClamping() {
+        // Screen 0..1440, notch base 620..820
+        let normal = NotchAnchorClamper.clampOverlayExpansion(
+            screenMinX: 0,
+            screenMaxX: 1440,
+            baseMinX: 620,
+            baseMaxX: 820,
+            candidateMinX: 590,
+            candidateMaxX: 850
+        )
+        #expect(normal.minX == 590)
+        #expect(normal.maxX == 850)
+
+        // Extreme full-width overlay candidate 0..1440 -> clamped to max 18% of 1440 = 259.2 per side
+        let extreme = NotchAnchorClamper.clampOverlayExpansion(
+            screenMinX: 0,
+            screenMaxX: 1440,
+            baseMinX: 620,
+            baseMaxX: 820,
+            candidateMinX: 0,
+            candidateMaxX: 1440
+        )
+        #expect(extreme.minX >= 620 - 1440 * 0.18 - 0.001)
+        #expect(extreme.maxX <= 820 + 1440 * 0.18 + 0.001)
+        #expect(extreme.minX >= 12 + 90)
+        #expect(extreme.maxX <= 1440 - 12 - 90)
+
+        // Narrow screen ensuring minWingSpace (90pt) is preserved
+        let narrow = NotchAnchorClamper.clampOverlayExpansion(
+            screenMinX: 0,
+            screenMaxX: 600,
+            baseMinX: 220,
+            baseMaxX: 380,
+            candidateMinX: 0,
+            candidateMaxX: 600,
+            safetyMargin: 12,
+            minWingSpace: 90,
+            maxExpansionFraction: 0.50
+        )
+        #expect(narrow.minX >= 102)
+        #expect(narrow.maxX <= 498)
+
+        // Candidate inside notch never shrinks the hardware notch bounds
+        let inside = NotchAnchorClamper.clampOverlayExpansion(
+            screenMinX: 0,
+            screenMaxX: 1440,
+            baseMinX: 620,
+            baseMaxX: 820,
+            candidateMinX: 650,
+            candidateMaxX: 790
+        )
+        #expect(inside.minX == 620)
+        #expect(inside.maxX == 820)
+    }
+
+    @Test("ShortcutKeyFormatter orders modifiers according to macOS convention")
+    func shortcutKeyFormatting() {
+        #expect(ShortcutKeyFormatter.format(keyCode: 37, modifiers: [.command, .shift, .option, .control]) == "⌃⌥⇧⌘L")
+        #expect(ShortcutKeyFormatter.format(keyCode: 49, modifiers: [.control, .option]) == "⌃⌥Space")
+        #expect(ShortcutKeyFormatter.format(keyCode: 122, modifiers: [.command]) == "⌘F1")
+        #expect(ShortcutKeyFormatter.format(keyCode: 200, modifiers: [.option]) == "⌥Key(200)")
+    }
+}
+
+@Suite("DocumentContext")
+struct DocumentContextTests {
+    @Test("Parses Google Docs, Slides, and Sheets URLs including multi-account /u/N/ paths")
+    func googleDocURLParsing() {
+        let docA = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?tab=t.0#heading=h.123",
+            browserBundleID: "com.google.Chrome",
+            windowTitle: "中文对照资料 - Google Docs - Google Chrome"
+        )
+        #expect(docA?.kind == .googleDocs)
+        #expect(docA?.contextKey == "doc:google:document:1AbCdEfGhIjKlMnOpQrStUvWxYz")
+        #expect(docA?.displayName == "中文对照资料")
+        #expect(docA?.isEphemeral == false)
+        #expect(docA?.rawDocumentID == "1AbCdEfGhIjKlMnOpQrStUvWxYz")
+
+        // Same doc under /u/2/ and different query params produces identical contextKey
+        let docASame = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/document/u/2/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing",
+            browserBundleID: "com.apple.Safari",
+            windowTitle: "中文对照资料 - Google 文档"
+        )
+        #expect(docASame?.contextKey == docA?.contextKey)
+        #expect(docASame?.displayName == "中文对照资料")
+
+        // Slides & Sheets
+        let slide = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/presentation/d/9XyZ1234567890_ab/edit#slide=id.p",
+            browserBundleID: "com.google.Chrome",
+            windowTitle: "Q4 Review - Google Slides"
+        )
+        #expect(slide?.kind == .googleSlides)
+        #expect(slide?.kind.supportsContentAutoDetection == true)
+        #expect(slide?.contextKey == "doc:google:presentation:9XyZ1234567890_ab")
+        #expect(slide?.displayName == "Q4 Review")
+
+        let sheet = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/spreadsheets/u/0/d/7SheetID_abcdef123/edit#gid=0",
+            browserBundleID: "com.google.Chrome",
+            windowTitle: "Budget - Google Sheets"
+        )
+        #expect(sheet?.kind == .googleSheets)
+        #expect(sheet?.kind.supportsContentAutoDetection == false)
+        #expect(sheet?.contextKey == "doc:google:spreadsheets:7SheetID_abcdef123")
+    }
+
+    @Test("Rejects Google Docs homepages and non-document URLs")
+    func googleDocURLRejection() {
+        #expect(DocumentURLParser.parse(urlString: "https://docs.google.com/document/u/0/", browserBundleID: "com.google.Chrome") == nil)
+        #expect(DocumentURLParser.parse(urlString: "https://docs.google.com/document/create", browserBundleID: "com.google.Chrome") == nil)
+        #expect(DocumentURLParser.parse(urlString: "https://github.com/apple/swift", browserBundleID: "com.google.Chrome") == nil)
+        #expect(DocumentURLParser.parse(urlString: "https://drive.google.com/drive/my-drive", browserBundleID: "com.google.Chrome") == nil)
+    }
+
+    @Test("Parses native Word and PowerPoint documents and ignores dialogs/sheets")
+    func nativeDocumentParsing() {
+        let savedWord = NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Word",
+            axDocument: "file:///Users/alice/Documents/My%20Essay.docx",
+            windowTitle: "My Essay.docx - Saved to my Mac - Microsoft Word",
+            windowSubrole: "AXStandardWindow",
+            pid: 1234
+        )
+        #expect(savedWord?.kind == .microsoftWord)
+        #expect(savedWord?.isEphemeral == false)
+        #expect(savedWord?.contextKey == "doc:word:file:///users/alice/documents/my essay.docx")
+        #expect(savedWord?.displayName == "My Essay.docx")
+
+        let cloudPPT = NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Powerpoint",
+            axDocument: "https://d.docs.live.net/abc123/Deck.pptx?web=1",
+            windowTitle: "Deck.pptx - PowerPoint",
+            windowSubrole: "AXStandardWindow",
+            pid: 5678
+        )
+        #expect(cloudPPT?.kind == .microsoftPowerPoint)
+        #expect(cloudPPT?.isEphemeral == false)
+        #expect(cloudPPT?.contextKey == "doc:ppt:https://d.docs.live.net/abc123/deck.pptx")
+
+        let unsavedDoc = NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Word",
+            axDocument: nil,
+            windowTitle: "文稿1",
+            windowSubrole: "AXStandardWindow",
+            pid: 1234
+        )
+        #expect(unsavedDoc?.isEphemeral == true)
+        #expect(unsavedDoc?.contextKey == "doc-ephemeral:word:1234:文稿1")
+
+        let unsavedEN = NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Powerpoint",
+            axDocument: nil,
+            windowTitle: "Presentation2",
+            windowSubrole: "AXStandardWindow",
+            pid: 5678
+        )
+        #expect(unsavedEN?.isEphemeral == true)
+        #expect(unsavedEN?.contextKey == "doc-ephemeral:ppt:5678:presentation2")
+
+        // Dialogs & sheets must be rejected
+        #expect(NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Word",
+            axDocument: nil,
+            windowTitle: "Save As",
+            windowSubrole: "AXSheet",
+            pid: 1234
+        ) == nil)
+        #expect(NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Powerpoint",
+            axDocument: nil,
+            windowTitle: "Print",
+            windowSubrole: "AXDialog",
+            pid: 5678
+        ) == nil)
+        // Unsupported app ignored
+        #expect(NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.apple.TextEdit",
+            axDocument: "file:///tmp/notes.txt",
+            windowTitle: "notes.txt",
+            windowSubrole: "AXStandardWindow",
+            pid: 999
+        ) == nil)
+    }
+}
+
+@Suite("DocumentLanguageAnalyzer")
+struct DocumentLanguageAnalyzerTests {
+    @Test("Detects dominant Chinese text containing English technical acronyms")
+    func chineseWithAcronyms() {
+        let sample = """
+        这是一个关于人工智能与机器学习的系统设计文档，主要介绍我们在后端 API 接口、数据库索引优化以及 CDN 缓存策略方面的最新进展。团队计划在下个季度完成全部模块的上线与性能压测。
+        """
+        let outcome = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.70)
+        guard case .detected(let code, let ratio, _) = outcome else {
+            Issue.record("Expected detected zh, got \(outcome)")
+            return
+        }
+        #expect(code == "zh")
+        #expect(ratio >= 0.80)
+    }
+
+    @Test("Detects dominant English text")
+    func englishEssay() {
+        let sample = """
+        This research paper examines the long-term economic impacts of renewable energy adoption across metropolitan regions in North America and Europe. Our empirical findings suggest that targeted infrastructure investments substantially accelerate grid decarbonization.
+        """
+        let outcome = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.70)
+        guard case .detected(let code, let ratio, _) = outcome else {
+            Issue.record("Expected detected en, got \(outcome)")
+            return
+        }
+        #expect(code == "en")
+        #expect(ratio >= 0.90)
+    }
+
+    @Test("Classifies balanced Chinese-English bilingual text as ambiguous using normalized weights")
+    func balancedBilingualNoSwitch() {
+        let sample = """
+        人工智能正在深刻改变现代软件开发流程。
+        Artificial intelligence is transforming modern software development workflows.
+        """
+        let outcome = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.70)
+        guard case .bilingualAmbiguous(let breakdown) = outcome else {
+            Issue.record("Expected bilingualAmbiguous, got \(outcome)")
+            return
+        }
+        let zhRatio = breakdown["zh"] ?? 0
+        let enRatio = breakdown["en"] ?? 0
+        #expect(zhRatio > 0.35 && zhRatio < 0.65)
+        #expect(enRatio > 0.35 && enRatio < 0.65)
+    }
+
+    @Test("Respects custom bilingual threshold boundaries")
+    func customThresholdBoundary() {
+        // ~72% Chinese (46 chars) vs ~28% English (10 words * 1.8 = 18 units) -> 46/64 = 71.9%
+        let sample = """
+        我们在本季度完成了核心架构升级、自动化测试覆盖率提升以及多语言用户界面优化，整体系统稳定性显著提高。
+        Overall system performance and reliability improved significantly during this quarter.
+        """
+        let at65 = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.65)
+        if case .detected(let code, let ratio, _) = at65 {
+            #expect(code == "zh")
+            #expect(ratio > 0.65 && ratio < 0.85)
+        } else {
+            Issue.record("Expected detected zh at 0.65 threshold, got \(at65)")
+        }
+
+        let at85 = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.85)
+        guard case .bilingualAmbiguous = at85 else {
+            Issue.record("Expected bilingualAmbiguous at 0.85 threshold, got \(at85)")
+            return
+        }
+    }
+
+    @Test("Distinguishes Japanese from Chinese")
+    func japaneseDetection() {
+        let sample = "これは日本語のドキュメントです。新しい機能について詳しく説明します。週末にチームでテストを実施する予定です。"
+        let outcome = DocumentLanguageAnalyzer.analyze(text: sample, threshold: 0.70)
+        guard case .detected(let code, _, _) = outcome else {
+            Issue.record("Expected detected ja, got \(outcome)")
+            return
+        }
+        #expect(code == "ja")
+    }
+
+    @Test("Detects Latin languages like Spanish and French via NaturalLanguage")
+    func latinLanguageDetection() {
+        let spanish = "Este documento presenta un análisis detallado de las estrategias de desarrollo sostenible y la implementación de nuevas tecnologías en el mercado internacional durante los próximos años."
+        let esOutcome = DocumentLanguageAnalyzer.analyze(text: spanish, threshold: 0.70)
+        guard case .detected(let esCode, _, _) = esOutcome else {
+            Issue.record("Expected detected es, got \(esOutcome)")
+            return
+        }
+        #expect(esCode == "es")
+
+        let french = "Ce document présente une analyse approfondie des stratégies de développement durable et de la mise en œuvre de nouvelles technologies dans le marché européen au cours des prochaines années."
+        let frOutcome = DocumentLanguageAnalyzer.analyze(text: french, threshold: 0.70)
+        guard case .detected(let frCode, _, _) = frOutcome else {
+            Issue.record("Expected detected fr, got \(frOutcome)")
+            return
+        }
+        #expect(frCode == "fr")
+    }
+
+    @Test("Handles insufficient text and title-only fallback mode")
+    func insufficientAndTitleOnly() {
+        #expect(DocumentLanguageAnalyzer.analyze(text: "   12345  https://example.com ", threshold: 0.70) == .insufficientText)
+        #expect(DocumentLanguageAnalyzer.analyze(text: "中文对照资料", threshold: 0.70, minUnits: 15.0, isTitleOnly: false) == .insufficientText)
+
+        let titleOutcome = DocumentLanguageAnalyzer.analyze(text: "中文对照资料", threshold: 0.70, minUnits: 15.0, isTitleOnly: true)
+        guard case .detected(let code, _, _) = titleOutcome else {
+            Issue.record("Expected detected zh in titleOnly mode, got \(titleOutcome)")
+            return
+        }
+        #expect(code == "zh")
+    }
+
+    @Test("LanguageInputSourceMapper prefers overrides and sensible defaults")
+    func inputSourceMapping() {
+        let sources = [
+            InputSourceDescriptor(id: "com.apple.keylayout.ABC", localizedName: "ABC", languages: ["en"], isInputMode: false, sourceType: "TISTypeKeyboardLayout"),
+            InputSourceDescriptor(id: "com.apple.inputmethod.SCIM.ITABC", localizedName: "简体拼音", languages: ["zh-Hans"], isInputMode: true, sourceType: "TISTypeKeyboardInputMode"),
+            InputSourceDescriptor(id: "com.sogou.inputmethod.sogou.pinyin", localizedName: "搜狗拼音", languages: ["zh-Hans"], isInputMode: true, sourceType: "TISTypeKeyboardInputMode")
+        ]
+
+        #expect(LanguageInputSourceMapper.resolveInputSourceID(forLanguageCode: "en", availableSources: sources) == "com.apple.keylayout.ABC")
+        #expect(LanguageInputSourceMapper.resolveInputSourceID(forLanguageCode: "zh", availableSources: sources) == "com.apple.inputmethod.SCIM.ITABC")
+        #expect(LanguageInputSourceMapper.resolveInputSourceID(
+            forLanguageCode: "zh",
+            availableSources: sources,
+            overrides: ["zh": "com.sogou.inputmethod.sogou.pinyin"]
+        ) == "com.sogou.inputmethod.sogou.pinyin")
+    }
+}
+
+@Suite("DocumentRuleAndMemory")
+struct DocumentRuleAndMemoryTests {
+    @Test("First open auto-detects, manual switch locks document memory, and two Google Docs remain independent")
+    func perDocumentMemoryAndAutoDetectPrecedence() {
+        let config = AppConfig(fallbackStrategy: .rememberLast, browserRulesEnabled: true)
+        let zhDoc = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/document/d/ZH_DOC_12345678/edit",
+            browserBundleID: "com.google.Chrome",
+            windowTitle: "中文对照资料 - Google Docs"
+        )!
+        let enDoc = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/document/d/EN_DOC_87654321/edit",
+            browserBundleID: "com.google.Chrome",
+            windowTitle: "Homework Essay - Google Docs"
+        )!
+
+        var memory = BoundedContextMemory()
+
+        // First open of zhDoc with auto-detection -> switches to zh
+        let firstZh = RuleResolver.resolve(
+            context: SwitchContext(
+                bundleIdentifier: "com.google.Chrome",
+                urlString: "https://docs.google.com/document/d/ZH_DOC_12345678/edit",
+                isSupportedBrowser: true,
+                documentIdentity: zhDoc,
+                detectedDocumentInputSourceID: "zh"
+            ),
+            config: config,
+            memory: memory.lookupDictionary,
+            isPaused: false
+        )
+        #expect(firstZh.targetInputSourceID == "zh")
+        #expect(firstZh.origin == .documentAutoDetect(zhDoc.contextKey))
+        memory.enterContext(firstZh.contextKey)
+        memory.confirmInputInteraction(effectiveSourceID: "zh")
+
+        // First open of enDoc -> switches to en; user manually switches to zh for a note
+        let firstEn = RuleResolver.resolve(
+            context: SwitchContext(
+                bundleIdentifier: "com.google.Chrome",
+                urlString: "https://docs.google.com/document/d/EN_DOC_87654321/edit",
+                isSupportedBrowser: true,
+                documentIdentity: enDoc,
+                detectedDocumentInputSourceID: "en"
+            ),
+            config: config,
+            memory: memory.lookupDictionary,
+            isPaused: false
+        )
+        #expect(firstEn.targetInputSourceID == "en")
+        #expect(firstEn.origin == .documentAutoDetect(enDoc.contextKey))
+        memory.enterContext(firstEn.contextKey)
+        memory.recordManualSwitch(sourceID: "zh")
+
+        // Returning to enDoc restores manual exit language (zh) instead of auto-detected en
+        let returnEn = RuleResolver.resolve(
+            context: SwitchContext(
+                bundleIdentifier: "com.google.Chrome",
+                urlString: "https://docs.google.com/document/d/EN_DOC_87654321/edit",
+                isSupportedBrowser: true,
+                documentIdentity: enDoc,
+                detectedDocumentInputSourceID: "en"
+            ),
+            config: config,
+            memory: memory.lookupDictionary,
+            isPaused: false
+        )
+        #expect(returnEn.targetInputSourceID == "zh")
+        #expect(returnEn.origin == .documentMemory(enDoc.contextKey))
+
+        // zhDoc memory stays completely independent
+        #expect(memory.inputSourceID(for: zhDoc.contextKey) == "zh")
+        #expect(memory.inputSourceID(for: enDoc.contextKey) == "zh")
+    }
+
+    @Test("Explicit fixed/ignore app and URL rules override document auto-detection")
+    func explicitRulesOverrideAutoDetect() {
+        let wordDoc = NativeDocumentIdentityParser.parse(
+            bundleIdentifier: "com.microsoft.Word",
+            axDocument: "file:///tmp/test.docx",
+            windowTitle: "test.docx",
+            windowSubrole: "AXStandardWindow",
+            pid: 100
+        )!
+        let config = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.microsoft.Word", appName: "Word", strategy: .fixed(inputSourceID: "en"))],
+            urlRules: [URLRule(pattern: "docs.google.com", matchMode: .domain, strategy: .ignore)]
+        )
+        let wordDecision = RuleResolver.resolve(
+            context: SwitchContext(
+                bundleIdentifier: "com.microsoft.Word",
+                documentIdentity: wordDoc,
+                detectedDocumentInputSourceID: "zh"
+            ),
+            config: config,
+            memory: [:],
+            isPaused: false
+        )
+        #expect(wordDecision.targetInputSourceID == "en")
+        #expect(wordDecision.origin == .appRule("com.microsoft.Word"))
+
+        let gDoc = DocumentURLParser.parse(
+            urlString: "https://docs.google.com/document/d/ABCDEFGH12345678/edit",
+            browserBundleID: "com.google.Chrome"
+        )!
+        let gDecision = RuleResolver.resolve(
+            context: SwitchContext(
+                bundleIdentifier: "com.google.Chrome",
+                urlString: "https://docs.google.com/document/d/ABCDEFGH12345678/edit",
+                isSupportedBrowser: true,
+                documentIdentity: gDoc,
+                detectedDocumentInputSourceID: "zh"
+            ),
+            config: config,
+            memory: [:],
+            isPaused: false
+        )
+        #expect(gDecision.targetInputSourceID == nil)
+        #expect(gDecision.origin == .ignored)
+    }
+
+    @Test("Persists doc: entries, keeps doc-ephemeral: in RAM, and clears on app quit")
+    func boundedMemoryDocumentPersistence() {
+        var memory = BoundedContextMemory(persistedAppEntries: [
+            "app:com.apple.Terminal": "en",
+            "doc:google:document:PERSISTED12345": "zh",
+            "doc-ephemeral:word:999:document1": "ja",
+            "domain:com.google.Chrome:example.com": "fr"
+        ])
+        #expect(memory.inputSourceID(for: "app:com.apple.Terminal") == "en")
+        #expect(memory.inputSourceID(for: "doc:google:document:PERSISTED12345") == "zh")
+        #expect(memory.inputSourceID(for: "doc-ephemeral:word:999:document1") == nil)
+        #expect(memory.inputSourceID(for: "domain:com.google.Chrome:example.com") == nil)
+
+        memory.enterContext("doc-ephemeral:word:42:文稿1")
+        memory.recordManualSwitch(sourceID: "zh")
+        #expect(memory.inputSourceID(for: "doc-ephemeral:word:42:文稿1") == "zh")
+
+        let exported = memory.exportPersistedAppMemory()
+        #expect(exported["doc:google:document:PERSISTED12345"] == "zh")
+        #expect(exported["app:com.apple.Terminal"] == "en")
+        #expect(exported["doc-ephemeral:word:42:文稿1"] == nil)
+
+        memory.clearEphemeralDocuments(appTag: "word")
+        #expect(memory.inputSourceID(for: "doc-ephemeral:word:42:文稿1") == nil)
+
+        memory.removeMemory(forKey: "doc:google:document:PERSISTED12345")
+        #expect(memory.inputSourceID(for: "doc:google:document:PERSISTED12345") == nil)
+        #expect(memory.isDirty == true)
+    }
+
+    @Test("Decodes legacy AppConfig JSON without documentLanguage field using defaults")
+    func legacyConfigBackwardsCompatibility() throws {
+        let legacyJSON = """
+        {
+          "version": 1,
+          "appRules": [],
+          "urlRules": [],
+          "fallbackStrategy": { "type": "rememberLast" },
+          "browserRulesEnabled": true
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: legacyJSON)
+        #expect(decoded.documentLanguage.perDocumentMemoryEnabled == true)
+        #expect(decoded.documentLanguage.autoDetectEnabled == true)
+        #expect(decoded.documentLanguage.bilingualThreshold == 0.70)
+        #expect(decoded.documentLanguage.enableWord == true)
+        #expect(decoded.documentLanguage.enablePowerPoint == true)
+        #expect(decoded.documentLanguage.enableGoogleDocs == true)
+    }
+}

@@ -1,0 +1,79 @@
+import AppKit
+import Foundation
+
+@MainActor
+public final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var coordinator: SwitchCoordinator?
+    private var menuBarController: MenuBarController?
+    private var settingsWindowController: SettingsWindowController?
+    private var activityToken: NSObjectProtocol?
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance guard
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            if !others.isEmpty {
+                NSApplication.shared.terminate(nil)
+                return
+            }
+        }
+
+        // Prevent macOS App Nap from throttling background event monitors and notifications
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "LangFlow input focus monitoring and HUD"
+        )
+
+        // Menu-bar-only app (no Dock icon)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        installMinimalEditMenu()
+
+        let coordinator = SwitchCoordinator()
+        let settingsController = SettingsWindowController(coordinator: coordinator)
+        let menuBarController = MenuBarController(coordinator: coordinator) { [weak settingsController] in
+            settingsController?.showSettings()
+        }
+
+        self.coordinator = coordinator
+        self.settingsWindowController = settingsController
+        self.menuBarController = menuBarController
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        if let token = activityToken {
+            ProcessInfo.processInfo.endActivity(token)
+            activityToken = nil
+        }
+    }
+
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settingsWindowController?.showSettings()
+        return true
+    }
+
+    /// Provides standard Cmd+C/V/X/A/Z shortcuts inside SwiftUI TextFields for LSUIElement apps.
+    private func installMinimalEditMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit LangFlow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApplication.shared.mainMenu = mainMenu
+    }
+}

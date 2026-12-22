@@ -1,0 +1,185 @@
+/* Menu Bar */
+"menu.accessibility_needed" = "⚠️ Accessibility Needed for Input Detection…";
+"menu.current_app" = "Current App: %@";
+"menu.no_app" = "No Active App";
+"menu.set_rule_for_app" = "Rule for %@";
+"menu.set_rule_for_site" = "Rule for %@";
+"menu.remember_last" = "Remember Last Used";
+"menu.ignore" = "Ignore (Do Not Switch)";
+"menu.clear_rule" = "Clear Rule (Use Fallback)";
+"menu.pause" = "Pause Auto-Switch";
+"menu.resume" = "Resume Auto-Switch";
+"menu.launch_at_login" = "Launch at Login";
+"menu.settings" = "Settings…";
+"menu.quit" = "Quit LangFlow";
+"menu.paused_tag" = "Paused";
+"menu.status_tooltip" = "LangFlow — %@";
+"menu.status_tooltip_paused" = "LangFlow — Paused (%@)";
+
+/* Strategies */
+"strategy.fixed" = "Fixed";
+"strategy.remember_last" = "Remember";
+"strategy.ignore" = "Ignore";
+"fallback.keep_current" = "Keep Current";
+"fallback.fixed" = "Fixed Language";
+"fallback.remember_last" = "Remember per App";
+"fallback.remember_last_desc" = "Records leaving language after typing or manual switch.";
+
+/* URL Match Modes */
+"url_mode.domain" = "Domain";
+"url_mode.prefix" = "Prefix";
+"url_mode.contains" = "Contains";
+
+/* Settings Window & Sidebar */
+"settings.window_title" = "LangFlow Settings";
+"tab.apps" = "Apps";
+"tab.websites" = "Websites";
+"tab.appearance" = "Appearance";
+"tab.general" = "General";
+"sidebar.status_ready" = "Active";
+"sidebar.status_permission_needed" = "Permission Needed";
+"sidebar.status_paused" = "Paused";
+
+/* Permissions */
+"perm.banner_title" = "Accessibility Permission Required";
+"perm.banner_desc" = "Needed to detect input focus and browser URLs.";
+"perm.granted_label" = "Accessibility granted";
+"perm.missing_label" = "Accessibility required";
+"perm.grant_btn" = "Authorize";
+"perm.open_settings_btn" = "System Settings";
+
+/* Apps Tab */
+"apps.subtitle" = "Per-app input source rules";
+"apps.search_placeholder" = "Search apps…";
+"apps.empty_title" = "No App Rules";
+"apps.empty_desc" = "Add an app above or use the menu bar while using it.";
+"apps.choose_app" = "Add App";
+"apps.running_apps" = "Running";
+"apps.no_running_apps" = "No other running apps";
+"apps.strategy" = "Rule";
+"apps.input_source" = "Input Source";
+"apps.missing_source" = "Unavailable (%@)";
+"apps.delete" = "Delete";
+
+/* Websites Tab */
+"websites.subtitle" = "Auto-switch by domain or URL";
+"websites.enable_toggle" = "Enable";
+"websites.browsers_title" = "Browsers";
+"websites.test_browser" = "Test %@";
+"websites.test_click_hint" = "Test";
+"websites.test_ok" = "OK";
+"websites.test_no_tab" = "OK";
+"websites.test_failed" = "Auth";
+"websites.pattern_placeholder" = "github.com or docs.google.com/spreadsheets";
+"websites.add_rule" = "Add";
+"websites.empty_title" = "No Website Rules";
+"websites.empty_desc" = "Example: github.com → ABC, zhihu.com → Pinyin.";
+
+/* Appearance Tab */
+"appearance.notch_section" = "Notch Indicator";
+"appearance.preview_hint" = "Click to preview on notch";
+"appearance.extras_section" = "Quick Indicators";
+"appearance.menubar_section" = "Menu Bar";
+
+/* General Tab */
+"general.subtitle" = "Startup, fallback, and smart switching";
+"general.startup_perm_title" = "Startup & Permissions";
+"general.launch_at_login" = "Launch at Login";
+"general.launch_at_login_note" = "Requires packaged LangFlow.app";
+"general.fallback_title" = "Default Fallback";
+"general.fallback_default_source" = "Default Input Source";
+"general.smart_switch_title" = "Smart Switching";
+"general.advanced_title" = "Advanced & Diagnostics";
+"general.trigger_notch_title" = "Triggers & Indicators";
+"general.typing_trigger_toggle" = "Switch on First Keystroke";
+"general.typing_trigger_desc" = "Switches on first typed key without clicking.";
+"general.hide_cursor_bubble_toggle" = "Hide System Cursor Bubble";
+"general.hide_cursor_bubble_desc" = "Hides macOS native cursor language popover.";
+"general.deep_cursor_disable_title" = "Deep Disable Cursor Bubble";
+"general.deep_cursor_disable_status_on" = "Disabled (reboot to apply)";
+"general.deep_cursor_disable_status_off" = "Force disable if bubble still appears";
+"general.deep_cursor_disable_btn" = "Force Disable";
+"general.deep_cursor_restore_btn" = "Restore";
+"general.deep_cursor_applied_msg" = "Applied — reboot Mac to take full effect.";
+"general.deep_cursor_restored_msg" = "Restored — reboot Mac to apply.";
+"general.deep_cursor_cancelled_msg" = "Cancelled or authorization failed.";
+"general.notch_hud_toggle" = "Notch Switch Animation";
+"general.notch_hud_desc" = "Shows indicator beside the notch on switch.";
+"general.notch_mode_label" = "Mode";
+"general.notch_mode_switch" = "On Switch";
+"general.notch_mode_persistent" = "Always";
+"general.notch_side_label" = "Position";
+"general.notch_side_left" = "Left";
+"general.notch_side_both" = "Both";
+"general.notch_side_right" = "Right";
+"general.notch_size_label" = "Size";
+"general.notch_size_compact" = "Compact";
+"general.notch_size_standard" = "Standard";
+"general.notch_effect_label" = "Effect";
+"general.notch_effect_sweep" = "Sweep";
+"general.notch_effect_flash" = "Border";
+"general.notch_effect_both" = "Both";
+"general.notch_effect_none" = "None";
+"general.notch_colors_title" = "Language Colors";
+"general.notch_colors_reset" = "Reset";
+"general.peek_shortcut_toggle" = "Peek Notch Shortcut";
+"general.peek_shortcut_desc" = "Reveal current language anytime.";
+"general.peek_shortcut_key_label" = "Shortcut";
+"general.peek_shortcut_recording" = "Press keys…";
+"general.peek_shortcut_reset" = "Reset";
+"general.peek_shortcut_preview" = "Preview";
+"general.floating_indicator_toggle" = "Corner Floating Badge";
+"general.floating_indicator_desc" = "Click-through badge pinned to a corner.";
+"general.floating_corner_label" = "Corner";
+"general.floating_corner_top_right" = "Top-R";
+"general.floating_corner_top_left" = "Top-L";
+"general.floating_corner_bottom_right" = "Bot-R";
+"general.floating_corner_bottom_left" = "Bot-L";
+"general.floating_opacity_label" = "Opacity";
+"general.menubar_title" = "Menu Bar Style";
+"general.menubar_dynamic_title" = "Language Badge";
+"general.menubar_dynamic_desc" = "EN / 中 / あ";
+"general.menubar_icon_title" = "Minimal Icon";
+"general.menubar_icon_desc" = "Monochrome globe";
+"general.menubar_drag_hint" = "Hold ⌘ to drag and pin menu bar position.";
+"general.hide_native_menubar_toggle" = "Hide Native Menu Bar Indicator";
+"general.hide_native_menubar_desc" = "Uses LangFlow dynamic badge automatically.";
+"general.ime_compat_title" = "IME Compatibility";
+"general.ime_compat_toggle" = "Enhanced CJK / IME Mode";
+"general.ime_compat_desc" = "Prevents Latin output after switching to IME.";
+"general.test_switch" = "Test Switch";
+"general.test_switch_result_ok" = "Switched to %@";
+"general.test_switch_result_single" = "Enable 2+ input sources";
+"general.last_event" = "Last event";
+"general.languages_count" = "%d sources";
+"general.reveal_config" = "Config File";
+"general.version" = "LangFlow %@";
+
+/* Document Language Auto-Detection & Memory */
+"menu.doc_remembered" = "%@ · Remembered: %@";
+"menu.doc_detected" = "%@ · Detected: %@ (%d%%)";
+"menu.doc_bilingual" = "%@ · Bilingual (kept current)";
+"menu.doc_detecting" = "%@ · Detecting language…";
+"menu.doc_insufficient" = "%@ · Ready (too little text)";
+"menu.doc_active" = "%@";
+"menu.doc_redetect" = "Re-detect Document Language";
+
+"doc.card_title" = "Document Language";
+"doc.per_doc_memory_toggle" = "Remember per Document";
+"doc.per_doc_memory_desc" = "Tracks Word, PowerPoint, and Google Docs separately.";
+"doc.auto_detect_toggle" = "Auto-Detect on First Open";
+"doc.auto_detect_desc" = "Detects primary language; skips bilingual docs.";
+"doc.apps_label" = "Apps";
+"doc.app_word" = "Word";
+"doc.app_ppt" = "PowerPoint";
+"doc.app_gdocs" = "Google Docs";
+"doc.threshold_label" = "Dominance Threshold";
+"doc.threshold_desc" = "Switches when dominant language ≥ %d%%";
+"doc.preferred_source_title" = "Preferred Input Method";
+"doc.preferred_source_auto" = "Auto";
+"doc.office_perm_title" = "Office Automation";
+"doc.office_perm_desc" = "Reads Word / PowerPoint text";
+"doc.open_automation_btn" = "Settings";
+"doc.gdocs_js_tip_title" = "Google Docs Full-Text";
+"doc.gdocs_js_tip_desc" = "Enable \"Allow JavaScript from Apple Events\" in browser.";
+"doc.gdocs_js_blocked_desc" = "Browser blocked Apple Events JS — using title fallback.";

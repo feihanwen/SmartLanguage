@@ -1,0 +1,185 @@
+/* Menu Bar */
+"menu.accessibility_needed" = "⚠️ 需要辅助功能权限以检测输入框…";
+"menu.current_app" = "当前应用：%@";
+"menu.no_app" = "无前台应用";
+"menu.set_rule_for_app" = "为「%@」设置规则";
+"menu.set_rule_for_site" = "为网站「%@」设置规则";
+"menu.remember_last" = "记忆上次使用";
+"menu.ignore" = "忽略（不干预）";
+"menu.clear_rule" = "清除规则（使用默认策略）";
+"menu.pause" = "暂停自动切换";
+"menu.resume" = "恢复自动切换";
+"menu.launch_at_login" = "开机自启";
+"menu.settings" = "设置…";
+"menu.quit" = "退出 LangFlow";
+"menu.paused_tag" = "已暂停";
+"menu.status_tooltip" = "LangFlow — %@";
+"menu.status_tooltip_paused" = "LangFlow — 已暂停（%@）";
+
+/* Strategies */
+"strategy.fixed" = "指定语言";
+"strategy.remember_last" = "记忆上次";
+"strategy.ignore" = "忽略";
+"fallback.keep_current" = "保持当前";
+"fallback.fixed" = "固定语言";
+"fallback.remember_last" = "按应用记忆";
+"fallback.remember_last_desc" = "仅在输入或手动切换后记录离开语言。";
+
+/* URL Match Modes */
+"url_mode.domain" = "域名";
+"url_mode.prefix" = "前缀";
+"url_mode.contains" = "包含";
+
+/* Settings Window & Sidebar */
+"settings.window_title" = "LangFlow 设置";
+"tab.apps" = "应用";
+"tab.websites" = "网页";
+"tab.appearance" = "指示与外观";
+"tab.general" = "通用";
+"sidebar.status_ready" = "监听运行中";
+"sidebar.status_permission_needed" = "需辅助功能权限";
+"sidebar.status_paused" = "已暂停";
+
+/* Permissions */
+"perm.banner_title" = "需要辅助功能权限";
+"perm.banner_desc" = "用于识别输入框焦点与读取浏览器网址。";
+"perm.granted_label" = "辅助功能权限已开启";
+"perm.missing_label" = "需要辅助功能权限";
+"perm.grant_btn" = "授权";
+"perm.open_settings_btn" = "系统设置";
+
+/* Apps Tab */
+"apps.subtitle" = "为特定应用固定或记忆输入法";
+"apps.search_placeholder" = "搜索应用…";
+"apps.empty_title" = "暂无应用规则";
+"apps.empty_desc" = "点击右上角添加，或通过菜单栏为当前应用绑定。";
+"apps.choose_app" = "添加应用";
+"apps.running_apps" = "运行中";
+"apps.no_running_apps" = "无其他运行中应用";
+"apps.strategy" = "策略";
+"apps.input_source" = "输入法";
+"apps.missing_source" = "已停用 (%@)";
+"apps.delete" = "删除";
+
+/* Websites Tab */
+"websites.subtitle" = "按域名或网址自动切换";
+"websites.enable_toggle" = "启用";
+"websites.browsers_title" = "浏览器连通";
+"websites.test_browser" = "测试 %@";
+"websites.test_click_hint" = "点击测试";
+"websites.test_ok" = "已连通";
+"websites.test_no_tab" = "已连通";
+"websites.test_failed" = "需授权";
+"websites.pattern_placeholder" = "github.com 或 docs.google.com/spreadsheets";
+"websites.add_rule" = "添加";
+"websites.empty_title" = "暂无网页规则";
+"websites.empty_desc" = "例如：github.com → ABC，zhihu.com → 简体拼音。";
+
+/* Appearance Tab */
+"appearance.notch_section" = "灵动刘海";
+"appearance.preview_hint" = "点击预览实机效果";
+"appearance.extras_section" = "快捷指示";
+"appearance.menubar_section" = "菜单栏";
+
+/* General Tab */
+"general.subtitle" = "启动、默认策略与智能切换";
+"general.startup_perm_title" = "启动与权限";
+"general.launch_at_login" = "开机自启";
+"general.launch_at_login_note" = "需从 LangFlow.app 运行";
+"general.fallback_title" = "默认策略";
+"general.fallback_default_source" = "默认输入法";
+"general.smart_switch_title" = "智能切换";
+"general.advanced_title" = "高级与诊断";
+"general.trigger_notch_title" = "触发与提示";
+"general.typing_trigger_toggle" = "首键打字自动切换";
+"general.typing_trigger_desc" = "切回应用后无需点击，直接打字即切换。";
+"general.hide_cursor_bubble_toggle" = "隐藏系统光标气泡";
+"general.hide_cursor_bubble_desc" = "关闭 macOS 原生光标旁的语言气泡。";
+"general.deep_cursor_disable_title" = "深度禁用光标气泡";
+"general.deep_cursor_disable_status_on" = "已关闭（重启后生效）";
+"general.deep_cursor_disable_status_off" = "若系统仍残留气泡可强制关闭";
+"general.deep_cursor_disable_btn" = "强制禁用";
+"general.deep_cursor_restore_btn" = "恢复默认";
+"general.deep_cursor_applied_msg" = "已生效，重启电脑后完全应用。";
+"general.deep_cursor_restored_msg" = "已恢复，重启电脑后生效。";
+"general.deep_cursor_cancelled_msg" = "已取消或授权失败。";
+"general.notch_hud_toggle" = "刘海切换动效";
+"general.notch_hud_desc" = "切换输入法时在顶部刘海展示提示。";
+"general.notch_mode_label" = "模式";
+"general.notch_mode_switch" = "切换弹出";
+"general.notch_mode_persistent" = "常驻";
+"general.notch_side_label" = "位置";
+"general.notch_side_left" = "左翼";
+"general.notch_side_both" = "双翼";
+"general.notch_side_right" = "右翼";
+"general.notch_size_label" = "尺寸";
+"general.notch_size_compact" = "紧凑";
+"general.notch_size_standard" = "标准";
+"general.notch_effect_label" = "光效";
+"general.notch_effect_sweep" = "流光";
+"general.notch_effect_flash" = "描边";
+"general.notch_effect_both" = "组合";
+"general.notch_effect_none" = "极简";
+"general.notch_colors_title" = "语言配色";
+"general.notch_colors_reset" = "重置";
+"general.peek_shortcut_toggle" = "快捷键唤出刘海";
+"general.peek_shortcut_desc" = "随时查看当前输入法。";
+"general.peek_shortcut_key_label" = "快捷键";
+"general.peek_shortcut_recording" = "按下组合键…";
+"general.peek_shortcut_reset" = "重置";
+"general.peek_shortcut_preview" = "预览";
+"general.floating_indicator_toggle" = "屏幕角落悬浮徽章";
+"general.floating_indicator_desc" = "固定显示在屏幕一角，鼠标穿透。";
+"general.floating_corner_label" = "位置";
+"general.floating_corner_top_right" = "右上";
+"general.floating_corner_top_left" = "左上";
+"general.floating_corner_bottom_right" = "右下";
+"general.floating_corner_bottom_left" = "左下";
+"general.floating_opacity_label" = "透明度";
+"general.menubar_title" = "菜单栏样式";
+"general.menubar_dynamic_title" = "语言简写";
+"general.menubar_dynamic_desc" = "EN / 中 / あ";
+"general.menubar_icon_title" = "极简图标";
+"general.menubar_icon_desc" = "单色地球图标";
+"general.menubar_drag_hint" = "按住 ⌘ 可拖动菜单栏图标位置。";
+"general.hide_native_menubar_toggle" = "隐藏系统菜单栏语言图标";
+"general.hide_native_menubar_desc" = "自动改用 LangFlow 动态徽章。";
+"general.ime_compat_title" = "输入法兼容";
+"general.ime_compat_toggle" = "CJK / 第三方输入法兼容模式";
+"general.ime_compat_desc" = "解决切入中文后仍输出英文的问题。";
+"general.test_switch" = "测试切换";
+"general.test_switch_result_ok" = "已切至 %@";
+"general.test_switch_result_single" = "需至少启用 2 个输入源";
+"general.last_event" = "最近事件";
+"general.languages_count" = "%d 个输入源";
+"general.reveal_config" = "配置文件";
+"general.version" = "LangFlow %@";
+
+/* Document Language Auto-Detection & Memory */
+"menu.doc_remembered" = "%@ · 已记住：%@";
+"menu.doc_detected" = "%@ · 识别：%@ (%d%%)";
+"menu.doc_bilingual" = "%@ · 双语（不切换）";
+"menu.doc_detecting" = "%@ · 正在识别语言…";
+"menu.doc_insufficient" = "%@ · 文本过少（保持当前）";
+"menu.doc_active" = "%@";
+"menu.doc_redetect" = "重新检测此文档语言";
+
+"doc.card_title" = "文档语言";
+"doc.per_doc_memory_toggle" = "按文档独立记忆输入法";
+"doc.per_doc_memory_desc" = "Word、PPT 与 Google Docs 分窗口记忆。";
+"doc.auto_detect_toggle" = "首次打开按正文自动切换";
+"doc.auto_detect_desc" = "自动识别文档主语言，双语文档保持不变。";
+"doc.apps_label" = "生效应用";
+"doc.app_word" = "Word";
+"doc.app_ppt" = "PowerPoint";
+"doc.app_gdocs" = "Google Docs";
+"doc.threshold_label" = "主语言阈值";
+"doc.threshold_desc" = "主语言占比 ≥ %d%% 时自动切换";
+"doc.preferred_source_title" = "首选输入法";
+"doc.preferred_source_auto" = "自动";
+"doc.office_perm_title" = "Office 自动化权限";
+"doc.office_perm_desc" = "用于读取 Word / PPT 正文语言";
+"doc.open_automation_btn" = "去设置";
+"doc.gdocs_js_tip_title" = "Google Docs 正文读取";
+"doc.gdocs_js_tip_desc" = "需在浏览器开启「允许来自 Apple 事件的 JavaScript」以读取全文。";
+"doc.gdocs_js_blocked_desc" = "浏览器未开启 Apple 事件 JavaScript，当前已降级为标题识别。";
