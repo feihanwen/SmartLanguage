@@ -45,13 +45,22 @@
 
 ## 설치
 
+**방법 1: Homebrew (권장 — Gatekeeper 경고 생략)**
+
+```bash
+brew install --cask feihanwen/tap/smartlanguage
+```
+
+**방법 2: 수동 다운로드**
+
 1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`LangFlow_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
 2. `.dmg`를 열고 `LangFlow.app`을 응용 프로그램 폴더로 드래그.
 3. 첫 실행 시 차단되면 **우클릭 → 열기**, 또는 터미널에서 실행:
    ```bash
    xattr -cr /Applications/LangFlow.app
    ```
-4. *시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용* 권한을 허용하면 바로 사용할 수 있습니다.
+
+설치 후 *시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용* 권한을 허용하면 바로 사용할 수 있습니다.
 
 > **소스에서 빌드**: `./scripts/bundle.sh` (Xcode 16+ / Swift 6 필요)
 
