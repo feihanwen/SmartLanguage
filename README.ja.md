@@ -45,13 +45,19 @@
 
 ## インストール
 
-**方法 1：Homebrew（推奨・Gatekeeper 回避）**
+**方法 1：ワンライナー（推奨・Homebrew 不要・Gatekeeper 回避）**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
+```
+
+**方法 2：Homebrew（Gatekeeper 回避）**
 
 ```bash
 brew install --cask feihanwen/tap/smartlanguage
 ```
 
-**方法 2：手動ダウンロード**
+**方法 3：手動ダウンロード**
 
 1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`LangFlow_v1.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
 2. `.dmg` を開き、`LangFlow.app` を「アプリケーション」へドラッグ。

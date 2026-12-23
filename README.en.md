@@ -45,13 +45,19 @@ Auto-switch keyboard input source by app, website, and document language — wit
 
 ## Install
 
-**Option 1: Homebrew (Recommended — skips Gatekeeper prompt)**
+**Option 1: One-line command (Recommended — no Homebrew needed, skips Gatekeeper)**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
+```
+
+**Option 2: Homebrew (skips Gatekeeper)**
 
 ```bash
 brew install --cask feihanwen/tap/smartlanguage
 ```
 
-**Option 2: Manual DMG**
+**Option 3: Manual DMG**
 
 1. Download **`LangFlow_v1.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) (macOS 14.0+, Apple Silicon).
 2. Drag `LangFlow.app` into `/Applications`.
