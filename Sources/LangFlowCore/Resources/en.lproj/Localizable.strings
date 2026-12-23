@@ -194,3 +194,18 @@
 "doc.gdocs_js_tip_title" = "Google Docs Full-Text";
 "doc.gdocs_js_tip_desc" = "Enable \"Allow JavaScript from Apple Events\" in browser.";
 "doc.gdocs_js_blocked_desc" = "Browser blocked Apple Events JS — using title fallback.";
+
+/* Interface Language */
+"general.language_label" = "Language";
+"general.language_system" = "Follow System";
+"general.language_system_auto" = "Auto-detected: %@";
+"general.language_more" = "More Languages";
+
+/* Diagnostics */
+"diag.kept_current" = "Kept current";
+"diag.switched_to" = "Switched to %@";
+"diag.already_on" = "Already on %@";
+"diag.ignored_no_intervention" = "Ignored (no switch)";
+"diag.detecting_kept_current" = "Detecting (kept current)";
+"diag.bilingual_kept_current" = "Bilingual (kept current)";
+"diag.ignored" = "Ignored";

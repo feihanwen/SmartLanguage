@@ -194,3 +194,18 @@
 "doc.gdocs_js_tip_title" = "Google Docs 전체 텍스트";
 "doc.gdocs_js_tip_desc" = "브라우저에서 「Apple Events의 JavaScript 허용」을 켜면 정확도가 높아집니다.";
 "doc.gdocs_js_blocked_desc" = "브라우저 JS가 차단되어 제목 기반 감지로 대체되었습니다.";
+
+/* Interface Language */
+"general.language_label" = "표시 언어";
+"general.language_system" = "시스템 설정 따름";
+"general.language_system_auto" = "자동 감지됨: %@";
+"general.language_more" = "기타 언어";
+
+/* Diagnostics */
+"diag.kept_current" = "현재 유지";
+"diag.switched_to" = "%@(으)로 전환됨";
+"diag.already_on" = "이미 %@";
+"diag.ignored_no_intervention" = "무시 (전환 안 함)";
+"diag.detecting_kept_current" = "감지 중 (현재 유지)";
+"diag.bilingual_kept_current" = "다국어 (현재 유지)";
+"diag.ignored" = "무시";

@@ -84,6 +84,7 @@ public final class SwitchCoordinator: ObservableObject {
     ) {
         self.ruleStore = ruleStore
         let loadedConfig = ruleStore.load()
+        L10n.setLanguage(loadedConfig.appLanguage)
         var initialMemory = BoundedContextMemory(persistedAppEntries: ruleStore.loadMemory())
         // Clean up any historical persisted memory for default-ignored system shells (e.g. Finder)
         // unless the user explicitly configured an AppRule for them.
@@ -619,7 +620,7 @@ public final class SwitchCoordinator: ObservableObject {
         let targetName = inputSourceManager.descriptor(for: targetID)?.localizedName ?? targetID
         let useWorkaround = config.cjkWorkaroundEnabled
         return .switchRequired { [weak self] in
-            guard let self else { return "保持当前" }
+            guard let self else { return L10n.tr("diag.kept_current") }
             let switched = await self.inputSourceManager.selectInputSourceAndWait(
                 id: targetID,
                 reason: .typingKey,
@@ -628,7 +629,7 @@ public final class SwitchCoordinator: ObservableObject {
             )
             self.contextMemory.confirmInputInteraction(effectiveSourceID: targetID)
             self.scheduleMemorySaveIfNeeded()
-            return switched ? "已切换至 \(targetName)" : "已是 \(targetName)"
+            return switched ? L10n.tr("diag.switched_to", targetName) : L10n.tr("diag.already_on", targetName)
         }
     }
 
@@ -841,7 +842,7 @@ public final class SwitchCoordinator: ObservableObject {
                 contextMemory.enterContext("")
             }
             activeContextKey = ""
-            return "忽略（不干预）"
+            return L10n.tr("diag.ignored_no_intervention")
         }
 
         if activeContextKey != decision.contextKey {
@@ -852,9 +853,9 @@ public final class SwitchCoordinator: ObservableObject {
         guard let targetID = decision.targetInputSourceID else {
             // Never write to contextMemory on focus alone; memory is only recorded on real typing or manual switch.
             if case .documentBilingualKeepCurrent = decision.origin {
-                return isDocumentDetectionPending ? "检测中（保持当前）" : "双语/保持当前"
+                return isDocumentDetectionPending ? L10n.tr("diag.detecting_kept_current") : L10n.tr("diag.bilingual_kept_current")
             }
-            return "保持当前"
+            return L10n.tr("diag.kept_current")
         }
 
         let targetName = inputSourceManager.descriptor(for: targetID)?.localizedName ?? targetID
@@ -864,7 +865,7 @@ public final class SwitchCoordinator: ObservableObject {
             useIMEWorkaround: config.cjkWorkaroundEnabled
         )
         // Focus-triggered switch does NOT confirm typing; memory will only lock when the user types or manually switches.
-        return switched ? "已切换至 \(targetName)" : "已是 \(targetName)"
+        return switched ? L10n.tr("diag.switched_to", targetName) : L10n.tr("diag.already_on", targetName)
     }
 
     /// Returns the contextKey eligible for first-open UI text auto-detection, or `nil` when:
@@ -1195,6 +1196,14 @@ public final class SwitchCoordinator: ObservableObject {
     }
 
     // MARK: - Settings Updates
+
+    public func setAppLanguage(_ language: AppLanguage) {
+        guard config.appLanguage != language else { return }
+        L10n.setLanguage(language)
+        config.appLanguage = language
+        launchAtLoginError = nil
+        persist()
+    }
 
     public func updateFallbackStrategy(_ strategy: FallbackStrategy) {
         config.fallbackStrategy = strategy

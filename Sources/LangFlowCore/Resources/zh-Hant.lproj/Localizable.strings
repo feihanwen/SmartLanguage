@@ -194,3 +194,18 @@
 "doc.gdocs_js_tip_title" = "Google Docs 全文讀取";
 "doc.gdocs_js_tip_desc" = "需在瀏覽器開啟「允許來自 Apple 事件的 JavaScript」以讀取全文。";
 "doc.gdocs_js_blocked_desc" = "瀏覽器未開啟 Apple 事件 JavaScript，目前已降級為標題識別。";
+
+/* Interface Language */
+"general.language_label" = "介面語言";
+"general.language_system" = "跟隨系統";
+"general.language_system_auto" = "目前自動匹配：%@";
+"general.language_more" = "更多語言";
+
+/* Diagnostics */
+"diag.kept_current" = "保持目前";
+"diag.switched_to" = "已切換至 %@";
+"diag.already_on" = "已是 %@";
+"diag.ignored_no_intervention" = "忽略（不干預）";
+"diag.detecting_kept_current" = "偵測中（保持目前）";
+"diag.bilingual_kept_current" = "雙語／保持目前";
+"diag.ignored" = "忽略";

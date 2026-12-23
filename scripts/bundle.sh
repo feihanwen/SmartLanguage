@@ -43,11 +43,11 @@ for bundle in "${RESOURCE_BUNDLE_PATH}" "${BIN_DIR}/LangFlowCore_LangFlowCore.bu
         cp -R "${bundle}" "${RESOURCES_DIR}/"
     fi
 done
-cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/en.lproj" "${RESOURCES_DIR}/"
-cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/zh-Hans.lproj" "${RESOURCES_DIR}/"
-cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/zh-Hant.lproj" "${RESOURCES_DIR}/"
-cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/ja.lproj" "${RESOURCES_DIR}/"
-cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/ko.lproj" "${RESOURCES_DIR}/"
+for lproj in "${PROJECT_DIR}/Sources/LangFlowCore/Resources/"*.lproj; do
+    if [[ -d "${lproj}" ]]; then
+        cp -R "${lproj}" "${RESOURCES_DIR}/"
+    fi
+done
 
 # Generate AppIcon.icns using native AppKit + iconutil (matches in-app sidebar icon)
 echo "Generating AppIcon.icns..."
@@ -147,6 +147,12 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
         <string>zh-Hant</string>
         <string>ja</string>
         <string>ko</string>
+        <string>fr</string>
+        <string>de</string>
+        <string>es</string>
+        <string>it</string>
+        <string>pt</string>
+        <string>ru</string>
     </array>
     <key>CFBundleName</key>
     <string>SmartLanguage</string>

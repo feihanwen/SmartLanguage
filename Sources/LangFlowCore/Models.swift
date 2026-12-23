@@ -139,6 +139,54 @@ public struct URLRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case system = "system"
+    case en = "en"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case ja = "ja"
+    case ko = "ko"
+    case fr = "fr"
+    case de = "de"
+    case es = "es"
+    case it = "it"
+    case pt = "pt"
+    case ru = "ru"
+
+    public var id: String { rawValue }
+
+    public static let primaryLanguages: [AppLanguage] = [.en, .zhHans, .zhHant, .ja, .ko]
+    public static let moreLanguages: [AppLanguage] = [.fr, .de, .es, .it, .pt, .ru]
+    public static let concreteLanguages: [AppLanguage] = primaryLanguages + moreLanguages
+
+    public var nativeDisplayName: String {
+        switch self {
+        case .system: return ""
+        case .en: return "English"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .es: return "Español"
+        case .it: return "Italiano"
+        case .pt: return "Português"
+        case .ru: return "Русский"
+        }
+    }
+
+    public static func fromCode(_ code: String) -> AppLanguage {
+        AppLanguage(rawValue: code) ?? .en
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = AppLanguage(rawValue: raw) ?? .system
+    }
+}
+
 public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case dynamicBadge
     case minimalIcon
@@ -511,6 +559,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public static let currentVersion = 2
 
     public var version: Int
+    public var appLanguage: AppLanguage
     public var appRules: [AppRule]
     public var urlRules: [URLRule]
     public var fallbackStrategy: FallbackStrategy
@@ -527,6 +576,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public init(
         version: Int = AppConfig.currentVersion,
+        appLanguage: AppLanguage = .system,
         appRules: [AppRule] = [],
         urlRules: [URLRule] = [],
         fallbackStrategy: FallbackStrategy = .rememberLast,
@@ -542,6 +592,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         documentLanguage: DocumentLanguageSettings = DocumentLanguageSettings()
     ) {
         self.version = version
+        self.appLanguage = appLanguage
         self.appRules = appRules
         self.urlRules = urlRules
         self.fallbackStrategy = fallbackStrategy
@@ -561,6 +612,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version
+        case appLanguage
         case appRules
         case urlRules
         case fallbackStrategy
@@ -579,6 +631,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.appLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
         self.appRules = try container.decodeIfPresent([AppRule].self, forKey: .appRules) ?? []
         self.urlRules = try container.decodeIfPresent([URLRule].self, forKey: .urlRules) ?? []
         self.fallbackStrategy = try container.decodeIfPresent(FallbackStrategy.self, forKey: .fallbackStrategy) ?? .rememberLast

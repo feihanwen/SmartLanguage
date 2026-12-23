@@ -465,7 +465,7 @@ public enum LanguageInputSourceMapper {
 
     public static func displayName(forLanguageCode code: String) -> String {
         let normalized = DocumentLanguageAnalyzer.normalizeLanguageCode(code)
-        let locale = Locale.current
+        let locale = L10n.currentLocale
         if let localized = locale.localizedString(forLanguageCode: normalized), !localized.isEmpty {
             return localized
         }

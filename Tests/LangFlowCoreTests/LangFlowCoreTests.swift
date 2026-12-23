@@ -1786,3 +1786,86 @@ struct ManualOverrideAndFocusGuardTests {
         ) == .triggerSwitch)
     }
 }
+
+@Suite("Localization")
+struct LocalizationTests {
+    @Test("Primary, more, and concrete language lists match specification")
+    func languageGroups() {
+        #expect(AppLanguage.primaryLanguages == [.en, .zhHans, .zhHant, .ja, .ko])
+        #expect(AppLanguage.moreLanguages == [.fr, .de, .es, .it, .pt, .ru])
+        #expect(AppLanguage.concreteLanguages.count == 11)
+        #expect(Set(AppLanguage.concreteLanguages).count == 11)
+        #expect(L10n.supportedLocalizationCodes.first == "en")
+    }
+
+    @Test("Auto-detects first language from system preference list")
+    func resolvesSystemLanguages() {
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["zh-CN"]) == "zh-Hans")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["zh-Hans-CN"]) == "zh-Hans")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["zh-HK"]) == "zh-Hant")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["zh-TW"]) == "zh-Hant")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["ja-JP"]) == "ja")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["ko-KR"]) == "ko")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["fr-CA"]) == "fr")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["de-AT"]) == "de")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["es-419"]) == "es")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["it-CH"]) == "it")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["pt-BR"]) == "pt")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["ru-RU"]) == "ru")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["sv-SE"]) == "en")
+        #expect(L10n.resolveLanguageCode(for: .system, preferredLanguages: ["sv-SE", "de-DE"]) == "de")
+        #expect(L10n.resolveLanguageCode(for: .fr, preferredLanguages: ["zh-CN"]) == "fr")
+    }
+
+    @Test("Loads real localized strings for all 11 languages")
+    func loadsAllElevenBundles() {
+        let previous = L10n.currentLanguage
+        defer { L10n.setLanguage(previous) }
+
+        let expectedTitles: [AppLanguage: String] = [
+            .en: "SmartLanguage Settings",
+            .zhHans: "SmartLanguage 设置",
+            .zhHant: "SmartLanguage 設定",
+            .ja: "SmartLanguage 設定",
+            .ko: "SmartLanguage 설정",
+            .fr: "Réglages SmartLanguage",
+            .de: "SmartLanguage-Einstellungen",
+            .es: "Ajustes de SmartLanguage",
+            .it: "Impostazioni SmartLanguage",
+            .pt: "Ajustes do SmartLanguage",
+            .ru: "Настройки SmartLanguage"
+        ]
+
+        for lang in AppLanguage.concreteLanguages {
+            L10n.setLanguage(lang)
+            #expect(L10n.resolvedLanguageCode == lang.rawValue)
+            #expect(L10n.tr("settings.window_title") == expectedTitles[lang])
+            #expect(L10n.tr("general.language_more") != "general.language_more")
+            #expect(L10n.tr("diag.ignored") != "diag.ignored")
+        }
+    }
+
+    @Test("Persists appLanguage in AppConfig and handles legacy or unknown values")
+    func appConfigLanguageCodable() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let store = RuleStore(configURL: configURL)
+
+        #expect(AppConfig.default.appLanguage == .system)
+
+        let custom = AppConfig(appLanguage: .fr)
+        #expect(store.save(custom))
+        #expect(store.load().appLanguage == .fr)
+
+        // Legacy config without appLanguage defaults to .system
+        try Data(#"{"version": 2, "appRules": [], "urlRules": []}"#.utf8).write(to: configURL)
+        #expect(store.load().appLanguage == .system)
+
+        // Unknown appLanguage falls back to .system
+        try Data(#"{"version": 2, "appLanguage": "xx-ZZ", "appRules": [], "urlRules": []}"#.utf8).write(to: configURL)
+        #expect(store.load().appLanguage == .system)
+    }
+}

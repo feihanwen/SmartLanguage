@@ -1,0 +1,211 @@
+/* Menu Bar */
+"menu.accessibility_needed" = "⚠️ Autorisation Accessibilité requise pour détecter la saisie…";
+"menu.current_app" = "Application actuelle : %@";
+"menu.no_app" = "Aucune application active";
+"menu.set_rule_for_app" = "Règle pour %@";
+"menu.set_rule_for_site" = "Règle pour %@";
+"menu.remember_last" = "Mémoriser le dernier utilisé";
+"menu.ignore" = "Ignorer (ne pas basculer)";
+"menu.clear_rule" = "Effacer la règle (comportement par défaut)";
+"menu.pause" = "Suspendre le basculement auto";
+"menu.resume" = "Reprendre le basculement auto";
+"menu.launch_at_login" = "Ouvrir à la session";
+"menu.settings" = "Réglages…";
+"menu.quit" = "Quitter SmartLanguage";
+"menu.paused_tag" = "En pause";
+"menu.status_tooltip" = "SmartLanguage — %@";
+"menu.status_tooltip_paused" = "SmartLanguage — En pause (%@)";
+
+/* Strategies */
+"strategy.fixed" = "Fixe";
+"strategy.remember_last" = "Mémoriser";
+"strategy.ignore" = "Ignorer";
+"fallback.keep_current" = "Garder l'actuel";
+"fallback.keep_current_desc" = "Ne change pas la méthode de saisie active lors du changement d'app ou de site.";
+"fallback.fixed" = "Langue fixe";
+"fallback.fixed_desc" = "Bascule les apps et sites non configurés vers la méthode choisie.";
+"fallback.remember_last" = "Mémoriser la dernière";
+"fallback.remember_last_desc" = "Mémorise la dernière méthode utilisée pour chaque app ou site et la rétablit.";
+
+/* URL Match Modes */
+"url_mode.domain" = "Domaine";
+"url_mode.prefix" = "Préfixe";
+"url_mode.contains" = "Contient";
+
+/* Settings Window & Sidebar */
+"settings.window_title" = "Réglages SmartLanguage";
+"tab.apps" = "Apps";
+"tab.websites" = "Sites web";
+"tab.appearance" = "Apparence";
+"tab.general" = "Général";
+"sidebar.status_ready" = "Actif";
+"sidebar.status_permission_needed" = "Autorisation requise";
+"sidebar.status_paused" = "En pause";
+
+/* Permissions */
+"perm.banner_title" = "Autorisation Accessibilité requise";
+"perm.banner_desc" = "Nécessaire pour détecter les champs de saisie et les URL du navigateur.";
+"perm.granted_label" = "Accessibilité autorisée";
+"perm.missing_label" = "Accessibilité requise";
+"perm.grant_btn" = "Autoriser";
+"perm.open_settings_btn" = "Réglages Système";
+
+/* Apps Tab */
+"apps.subtitle" = "Règles de saisie par application";
+"apps.search_placeholder" = "Rechercher des apps…";
+"apps.empty_title" = "Aucune règle d'application";
+"apps.empty_desc" = "Ajoutez une app ci-dessus ou utilisez la barre des menus.";
+"apps.choose_app" = "Ajouter";
+"apps.running_apps" = "Actives";
+"apps.no_running_apps" = "Aucune autre app ouverte";
+"apps.strategy" = "Règle";
+"apps.input_source" = "Méthode de saisie";
+"apps.missing_source" = "Indisponible (%@)";
+"apps.delete" = "Supprimer";
+
+/* Websites Tab */
+"websites.subtitle" = "Basculement automatique par domaine ou URL";
+"websites.enable_toggle" = "Activer";
+"websites.browsers_title" = "Navigateurs";
+"websites.test_browser" = "Tester %@";
+"websites.test_click_hint" = "Tester";
+"websites.test_ok" = "OK";
+"websites.test_no_tab" = "OK";
+"websites.test_failed" = "Autoriser";
+"websites.pattern_placeholder" = "github.com ou docs.google.com/spreadsheets";
+"websites.add_rule" = "Ajouter";
+"websites.empty_title" = "Aucune règle de site web";
+"websites.empty_desc" = "Exemple : github.com → ABC, lemonde.fr → Français.";
+
+/* Appearance Tab */
+"appearance.notch_section" = "Indicateur d'encoche";
+"appearance.preview_hint" = "Cliquer pour prévisualiser sur l'encoche";
+"appearance.extras_section" = "Indicateurs rapides";
+"appearance.menubar_section" = "Barre des menus et indicateurs système";
+
+/* General Tab */
+"general.subtitle" = "Démarrage, comportement par défaut et basculement intelligent";
+"general.startup_perm_title" = "Démarrage et autorisations";
+"general.launch_at_login" = "Ouvrir à la session";
+"general.launch_at_login_note" = "Nécessite SmartLanguage.app installé";
+"general.fallback_title" = "Comportement par défaut";
+"general.fallback_unmatched_label" = "Apps et sites sans règle";
+"general.fallback_default_source" = "Méthode par défaut";
+"general.smart_switch_title" = "Basculement intelligent";
+"general.advanced_title" = "Avancé et diagnostics";
+"general.trigger_notch_title" = "Déclencheurs et indicateurs";
+"general.typing_trigger_toggle" = "Basculer dès la première touche";
+"general.typing_trigger_desc" = "Bascule dès la première frappe sans cliquer dans un champ (recommandé).";
+"general.hide_cursor_bubble_toggle" = "Masquer la bulle du curseur système";
+"general.hide_cursor_bubble_desc" = "Masque la bulle de langue macOS près du curseur ; restaurée à la fermeture.";
+"general.deep_cursor_disable_title" = "Désactivation profonde de la bulle";
+"general.deep_cursor_disable_status_on" = "Désactivée (redémarrer pour appliquer)";
+"general.deep_cursor_disable_status_off" = "Forcer la désactivation si la bulle persiste";
+"general.deep_cursor_disable_btn" = "Forcer";
+"general.deep_cursor_restore_btn" = "Restaurer";
+"general.deep_cursor_applied_msg" = "Appliqué — redémarrez le Mac pour finaliser.";
+"general.deep_cursor_restored_msg" = "Restauré — redémarrez le Mac pour appliquer.";
+"general.deep_cursor_cancelled_msg" = "Annulé ou échec d'autorisation.";
+"general.notch_hud_toggle" = "Animation d'encoche";
+"general.notch_hud_desc" = "Affiche un indicateur près de l'encoche au changement.";
+"general.notch_style_label" = "Style";
+"general.notch_style_classic" = "Ailes";
+"general.notch_style_drop" = "Îlot";
+"general.notch_style_morph" = "Rail";
+"general.notch_style_minimal" = "Bord";
+"general.notch_style_frosted" = "Verre";
+"general.notch_mode_label" = "Mode";
+"general.notch_mode_switch" = "Au changement";
+"general.notch_mode_persistent" = "Permanent";
+"general.notch_side_label" = "Position";
+"general.notch_side_left" = "Gauche";
+"general.notch_side_both" = "Les deux";
+"general.notch_side_right" = "Droite";
+"general.notch_size_label" = "Taille";
+"general.notch_size_compact" = "Compact";
+"general.notch_size_standard" = "Standard";
+"general.notch_effect_label" = "Effet";
+"general.notch_effect_sweep" = "Balayage";
+"general.notch_effect_flash" = "Contour";
+"general.notch_effect_both" = "Les deux";
+"general.notch_effect_none" = "Aucun";
+"general.notch_colors_title" = "Couleurs des langues";
+"general.notch_colors_reset" = "Réinitialiser";
+"general.peek_shortcut_toggle" = "Raccourci d'aperçu d'encoche";
+"general.peek_shortcut_desc" = "Afficher la langue actuelle à tout moment.";
+"general.peek_shortcut_key_label" = "Raccourci";
+"general.peek_shortcut_recording" = "Appuyez…";
+"general.peek_shortcut_reset" = "Réinitialiser";
+"general.peek_shortcut_preview" = "Aperçu";
+"general.floating_indicator_toggle" = "Badge flottant dans un coin";
+"general.floating_indicator_desc" = "Badge transparent aux clics fixé dans un coin.";
+"general.floating_corner_label" = "Coin";
+"general.floating_corner_top_right" = "Haut D";
+"general.floating_corner_top_left" = "Haut G";
+"general.floating_corner_bottom_right" = "Bas D";
+"general.floating_corner_bottom_left" = "Bas G";
+"general.floating_opacity_label" = "Opacité";
+"general.menubar_title" = "Style de barre des menus";
+"general.menubar_dynamic_title" = "Badge de langue";
+"general.menubar_dynamic_desc" = "EN / FR / 中";
+"general.menubar_icon_title" = "Icône minimaliste";
+"general.menubar_icon_desc" = "Globe monochrome";
+"general.menubar_drag_hint" = "Maintenez ⌘ pour déplacer l'icône dans la barre des menus.";
+"general.hide_native_menubar_toggle" = "Masquer l'indicateur natif de la barre des menus";
+"general.hide_native_menubar_desc" = "Utilise automatiquement le badge SmartLanguage ; restauré à la fermeture.";
+"general.ime_compat_title" = "Compatibilité IME";
+"general.ime_compat_toggle" = "Mode CJK / IME avancé";
+"general.ime_compat_desc" = "Évite la saisie latine après le passage vers un IME.";
+"general.test_switch" = "Tester";
+"general.test_switch_result_ok" = "Basculé vers %@";
+"general.test_switch_result_single" = "Activez au moins 2 méthodes";
+"general.last_event" = "Dernier événement";
+"general.languages_count" = "%d sources";
+"general.reveal_config" = "Fichier de config";
+"general.version" = "SmartLanguage %@";
+"general.launch_at_login_error" = "Déplacez SmartLanguage dans Applications ou autorisez-le dans Ouverture.";
+
+/* Document Language Auto-Detection & Memory */
+"menu.doc_remembered" = "%@ · Mémorisé : %@";
+"menu.doc_detected" = "%@ · Détecté : %@ (%d%%)";
+"menu.doc_bilingual" = "%@ · Bilingue (inchangé)";
+"menu.doc_detecting" = "%@ · Détection de la langue…";
+"menu.doc_insufficient" = "%@ · Prêt (texte insuffisant)";
+"menu.doc_active" = "%@";
+"menu.doc_redetect" = "Redétecter la langue du document";
+
+"doc.card_title" = "Détection intelligente de documents";
+"doc.per_doc_memory_toggle" = "Mémoriser par document";
+"doc.per_doc_memory_desc" = "Conserve une méthode distincte pour chaque fenêtre Word, PowerPoint et Google Docs.";
+"doc.auto_detect_toggle" = "Adapter à la langue du document";
+"doc.auto_detect_desc" = "Détecte la langue principale à l'ouverture ; ignore les documents bilingues.";
+"doc.apps_label" = "Apps";
+"doc.app_word" = "Word";
+"doc.app_ppt" = "PowerPoint";
+"doc.app_gdocs" = "Google Docs";
+"doc.threshold_label" = "Seuil dominant";
+"doc.threshold_desc" = "Bascule quand la langue principale ≥ %d%%";
+"doc.preferred_source_title" = "Méthode préférée";
+"doc.preferred_source_for_lang" = "Méthode préférée pour %@";
+"doc.preferred_source_auto" = "Auto";
+"doc.office_perm_title" = "Automatisation Office";
+"doc.office_perm_desc" = "Lit le texte de Word / PowerPoint";
+"doc.open_automation_btn" = "Réglages";
+"doc.gdocs_js_tip_title" = "Texte intégral Google Docs";
+"doc.gdocs_js_tip_desc" = "Activez « Autoriser JavaScript depuis Apple Events » dans le navigateur.";
+"doc.gdocs_js_blocked_desc" = "JavaScript Apple Events bloqué — repli sur le titre.";
+
+/* Interface Language */
+"general.language_label" = "Langue";
+"general.language_system" = "Système";
+"general.language_system_auto" = "Détection auto : %@";
+"general.language_more" = "Autres langues";
+
+/* Diagnostics */
+"diag.kept_current" = "Inchangé";
+"diag.switched_to" = "Basculé vers %@";
+"diag.already_on" = "Déjà sur %@";
+"diag.ignored_no_intervention" = "Ignoré (aucun changement)";
+"diag.detecting_kept_current" = "Détection (inchangé)";
+"diag.bilingual_kept_current" = "Bilingue (inchangé)";
+"diag.ignored" = "Ignoré";

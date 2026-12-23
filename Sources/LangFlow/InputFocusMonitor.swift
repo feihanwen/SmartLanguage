@@ -629,7 +629,7 @@ public final class InputFocusMonitor {
             if !focusedEditable && !usedIBeamFallback {
                 activeInputElement = nil
             }
-            let detail = "\(appName) · click[\(roleLabel)] iBeam=\(isIBeam ? "1" : "0") · 忽略"
+            let detail = "\(appName) · click[\(roleLabel)] iBeam=\(isIBeam ? "1" : "0") · \(L10n.tr("diag.ignored"))"
             Self.logger.debug("Click ignored: app=\(bundleID, privacy: .public) hit=\(hitRole ?? "nil", privacy: .public) focused=\(focusedRole ?? "nil", privacy: .public) editable=\(focusedEditable) iBeam=\(isIBeam) same=\(isSame)")
             onDiagnosticEvent?(detail)
         }
@@ -705,7 +705,7 @@ public final class InputFocusMonitor {
             }
             Self.logger.debug("AX focus ignored: app=\(bundleID, privacy: .public) role=\(roleLabel, privacy: .public) editable=\(isEditable) clickIn=\(clickLandedInElement) same=\(isSame)")
             if isEditable {
-                onDiagnosticEvent?("\(appName) · focus[\(roleLabel)] · 忽略")
+                onDiagnosticEvent?("\(appName) · focus[\(roleLabel)] · \(L10n.tr("diag.ignored"))")
             }
         }
     }

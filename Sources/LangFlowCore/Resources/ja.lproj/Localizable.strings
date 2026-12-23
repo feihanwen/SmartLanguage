@@ -194,3 +194,18 @@
 "doc.gdocs_js_tip_title" = "Google Docs 全文読み取り";
 "doc.gdocs_js_tip_desc" = "ブラウザで「Apple Events からの JavaScript を許可」を有効にすると精度が向上します。";
 "doc.gdocs_js_blocked_desc" = "ブラウザの JS が無効なため、タイトル検出にフォールバック中です。";
+
+/* Interface Language */
+"general.language_label" = "表示言語";
+"general.language_system" = "システムに従う";
+"general.language_system_auto" = "自動検出：%@";
+"general.language_more" = "その他の言語";
+
+/* Diagnostics */
+"diag.kept_current" = "現在のまま維持";
+"diag.switched_to" = "%@ に切り替え";
+"diag.already_on" = "すでに %@";
+"diag.ignored_no_intervention" = "無視（切替なし）";
+"diag.detecting_kept_current" = "検出中（現状維持）";
+"diag.bilingual_kept_current" = "多言語（現状維持）";
+"diag.ignored" = "無視";

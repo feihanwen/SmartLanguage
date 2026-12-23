@@ -1,0 +1,211 @@
+/* Menu Bar */
+"menu.accessibility_needed" = "⚠️ Для распознавания ввода нужен доступ в Универсальный доступ…";
+"menu.current_app" = "Текущее приложение: %@";
+"menu.no_app" = "Нет активного приложения";
+"menu.set_rule_for_app" = "Правило для %@";
+"menu.set_rule_for_site" = "Правило для %@";
+"menu.remember_last" = "Запоминать последнюю";
+"menu.ignore" = "Игнорировать (не переключать)";
+"menu.clear_rule" = "Сбросить правило (по умолчанию)";
+"menu.pause" = "Приостановить автопереключение";
+"menu.resume" = "Возобновить автопереключение";
+"menu.launch_at_login" = "Открывать при входе";
+"menu.settings" = "Настройки…";
+"menu.quit" = "Завершить SmartLanguage";
+"menu.paused_tag" = "Пауза";
+"menu.status_tooltip" = "SmartLanguage — %@";
+"menu.status_tooltip_paused" = "SmartLanguage — Пауза (%@)";
+
+/* Strategies */
+"strategy.fixed" = "Фикс.";
+"strategy.remember_last" = "Память";
+"strategy.ignore" = "Игнор.";
+"fallback.keep_current" = "Оставлять текущую";
+"fallback.keep_current_desc" = "Не меняет активную раскладку при переключении приложений и сайтов.";
+"fallback.fixed" = "Фиксированная";
+"fallback.fixed_desc" = "Переключает приложения и сайты без правил на выбранную раскладку.";
+"fallback.remember_last" = "Запоминать";
+"fallback.remember_last_desc" = "Запоминает последнюю раскладку для каждого приложения и сайта.";
+
+/* URL Match Modes */
+"url_mode.domain" = "Домен";
+"url_mode.prefix" = "Префикс";
+"url_mode.contains" = "Содержит";
+
+/* Settings Window & Sidebar */
+"settings.window_title" = "Настройки SmartLanguage";
+"tab.apps" = "Приложения";
+"tab.websites" = "Сайты";
+"tab.appearance" = "Оформление";
+"tab.general" = "Основные";
+"sidebar.status_ready" = "Активно";
+"sidebar.status_permission_needed" = "Нужно разрешение";
+"sidebar.status_paused" = "Пауза";
+
+/* Permissions */
+"perm.banner_title" = "Требуется доступ (Универсальный доступ)";
+"perm.banner_desc" = "Нужен для определения фокуса ввода и URL в браузере.";
+"perm.granted_label" = "Доступ предоставлен";
+"perm.missing_label" = "Требуется доступ";
+"perm.grant_btn" = "Разрешить";
+"perm.open_settings_btn" = "Системные настройки";
+
+/* Apps Tab */
+"apps.subtitle" = "Правила раскладки для приложений";
+"apps.search_placeholder" = "Поиск приложений…";
+"apps.empty_title" = "Нет правил приложений";
+"apps.empty_desc" = "Добавьте приложение выше или через строку меню.";
+"apps.choose_app" = "Добавить";
+"apps.running_apps" = "Открытые";
+"apps.no_running_apps" = "Нет других открытых приложений";
+"apps.strategy" = "Правило";
+"apps.input_source" = "Раскладка";
+"apps.missing_source" = "Недоступно (%@)";
+"apps.delete" = "Удалить";
+
+/* Websites Tab */
+"websites.subtitle" = "Автопереключение по домену или URL";
+"websites.enable_toggle" = "Включить";
+"websites.browsers_title" = "Браузеры";
+"websites.test_browser" = "Проверить %@";
+"websites.test_click_hint" = "Проверить";
+"websites.test_ok" = "ОК";
+"websites.test_no_tab" = "ОК";
+"websites.test_failed" = "Доступ";
+"websites.pattern_placeholder" = "github.com или docs.google.com/spreadsheets";
+"websites.add_rule" = "Добавить";
+"websites.empty_title" = "Нет правил для сайтов";
+"websites.empty_desc" = "Пример: github.com → ABC, ya.ru → Русская.";
+
+/* Appearance Tab */
+"appearance.notch_section" = "Индикатор у выреза";
+"appearance.preview_hint" = "Нажмите для предпросмотра у выреза";
+"appearance.extras_section" = "Быстрые индикаторы";
+"appearance.menubar_section" = "Строка меню и система";
+
+/* General Tab */
+"general.subtitle" = "Запуск, поведение по умолчанию и умное переключение";
+"general.startup_perm_title" = "Запуск и разрешения";
+"general.launch_at_login" = "Открывать при входе";
+"general.launch_at_login_note" = "Требуется установленный SmartLanguage.app";
+"general.fallback_title" = "Поведение по умолчанию";
+"general.fallback_unmatched_label" = "Приложения и сайты без правил";
+"general.fallback_default_source" = "Раскладка по умолчанию";
+"general.smart_switch_title" = "Умное переключение";
+"general.advanced_title" = "Дополнительно и диагностика";
+"general.trigger_notch_title" = "Триггеры и индикаторы";
+"general.typing_trigger_toggle" = "Переключать по первому нажатию";
+"general.typing_trigger_desc" = "Переключает при первом вводе без клика в поле (рекомендуется).";
+"general.hide_cursor_bubble_toggle" = "Скрывать системный индикатор у курсора";
+"general.hide_cursor_bubble_desc" = "Скрывает подсказку языка macOS у курсора; восстанавливается при выходе.";
+"general.deep_cursor_disable_title" = "Глубокое отключение индикатора";
+"general.deep_cursor_disable_status_on" = "Отключено (нужна перезагрузка)";
+"general.deep_cursor_disable_status_off" = "Принудительно отключить, если индикатор остался";
+"general.deep_cursor_disable_btn" = "Отключить";
+"general.deep_cursor_restore_btn" = "Восстановить";
+"general.deep_cursor_applied_msg" = "Применено — перезагрузите Mac.";
+"general.deep_cursor_restored_msg" = "Восстановлено — перезагрузите Mac.";
+"general.deep_cursor_cancelled_msg" = "Отменено или ошибка авторизации.";
+"general.notch_hud_toggle" = "Анимация у выреза";
+"general.notch_hud_desc" = "Показывает индикатор рядом с вырезом при переключении.";
+"general.notch_style_label" = "Стиль";
+"general.notch_style_classic" = "Крылья";
+"general.notch_style_drop" = "Остров";
+"general.notch_style_morph" = "Бегунок";
+"general.notch_style_minimal" = "Контур";
+"general.notch_style_frosted" = "Стекло";
+"general.notch_mode_label" = "Режим";
+"general.notch_mode_switch" = "При смене";
+"general.notch_mode_persistent" = "Всегда";
+"general.notch_side_label" = "Позиция";
+"general.notch_side_left" = "Слева";
+"general.notch_side_both" = "Оба";
+"general.notch_side_right" = "Справа";
+"general.notch_size_label" = "Размер";
+"general.notch_size_compact" = "Компакт.";
+"general.notch_size_standard" = "Стандарт.";
+"general.notch_effect_label" = "Эффект";
+"general.notch_effect_sweep" = "Блик";
+"general.notch_effect_flash" = "Рамка";
+"general.notch_effect_both" = "Оба";
+"general.notch_effect_none" = "Нет";
+"general.notch_colors_title" = "Цвета языков";
+"general.notch_colors_reset" = "Сбросить";
+"general.peek_shortcut_toggle" = "Клавиши показа у выреза";
+"general.peek_shortcut_desc" = "Показать текущую раскладку в любой момент.";
+"general.peek_shortcut_key_label" = "Сочетание";
+"general.peek_shortcut_recording" = "Нажмите…";
+"general.peek_shortcut_reset" = "Сбросить";
+"general.peek_shortcut_preview" = "Показ";
+"general.floating_indicator_toggle" = "Плавающий значок в углу";
+"general.floating_indicator_desc" = "Прозрачный для кликов значок в углу экрана.";
+"general.floating_corner_label" = "Угол";
+"general.floating_corner_top_right" = "Верх П";
+"general.floating_corner_top_left" = "Верх Л";
+"general.floating_corner_bottom_right" = "Низ П";
+"general.floating_corner_bottom_left" = "Низ Л";
+"general.floating_opacity_label" = "Прозрачность";
+"general.menubar_title" = "Стиль строки меню";
+"general.menubar_dynamic_title" = "Значок языка";
+"general.menubar_dynamic_desc" = "EN / RU / 中";
+"general.menubar_icon_title" = "Минимальная иконка";
+"general.menubar_icon_desc" = "Монохромный глобус";
+"general.menubar_drag_hint" = "Удерживайте ⌘, чтобы перетащить иконку в строке меню.";
+"general.hide_native_menubar_toggle" = "Скрывать системный индикатор раскладки";
+"general.hide_native_menubar_desc" = "Автоматически использует значок SmartLanguage; восстанавливается при выходе.";
+"general.ime_compat_title" = "Совместимость IME";
+"general.ime_compat_toggle" = "Улучшенный режим CJK / IME";
+"general.ime_compat_desc" = "Предотвращает латиницу после переключения на IME.";
+"general.test_switch" = "Тест";
+"general.test_switch_result_ok" = "Переключено на %@";
+"general.test_switch_result_single" = "Включите 2+ раскладки";
+"general.last_event" = "Последнее событие";
+"general.languages_count" = "Источников: %d";
+"general.reveal_config" = "Файл конфига";
+"general.version" = "SmartLanguage %@";
+"general.launch_at_login_error" = "Переместите SmartLanguage в «Программы» или разрешите в «Объекты входа».";
+
+/* Document Language Auto-Detection & Memory */
+"menu.doc_remembered" = "%@ · Запомнено: %@";
+"menu.doc_detected" = "%@ · Определён: %@ (%d%%)";
+"menu.doc_bilingual" = "%@ · Двуязычный (без смены)";
+"menu.doc_detecting" = "%@ · Определение языка…";
+"menu.doc_insufficient" = "%@ · Готово (мало текста)";
+"menu.doc_active" = "%@";
+"menu.doc_redetect" = "Определить язык документа снова";
+
+"doc.card_title" = "Умное распознавание документов";
+"doc.per_doc_memory_toggle" = "Запоминать для каждого документа";
+"doc.per_doc_memory_desc" = "Отдельная память раскладки для каждого окна Word, PowerPoint и Google Docs.";
+"doc.auto_detect_toggle" = "Подбирать раскладку по языку документа";
+"doc.auto_detect_desc" = "Определяет основной язык при открытии; пропускает двуязычные документы.";
+"doc.apps_label" = "Приложения";
+"doc.app_word" = "Word";
+"doc.app_ppt" = "PowerPoint";
+"doc.app_gdocs" = "Google Docs";
+"doc.threshold_label" = "Порог преобладания";
+"doc.threshold_desc" = "Переключать при доле основного языка ≥ %d%%";
+"doc.preferred_source_title" = "Предпочитаемый метод";
+"doc.preferred_source_for_lang" = "Предпочитаемый для %@";
+"doc.preferred_source_auto" = "Авто";
+"doc.office_perm_title" = "Автоматизация Office";
+"doc.office_perm_desc" = "Чтение текста Word / PowerPoint";
+"doc.open_automation_btn" = "Настройки";
+"doc.gdocs_js_tip_title" = "Полный текст Google Docs";
+"doc.gdocs_js_tip_desc" = "Включите «Разрешить JavaScript из Apple Events» в браузере.";
+"doc.gdocs_js_blocked_desc" = "Браузер заблокировал JS Apple Events — используется заголовок.";
+
+/* Interface Language */
+"general.language_label" = "Язык";
+"general.language_system" = "Как в системе";
+"general.language_system_auto" = "Определён: %@";
+"general.language_more" = "Другие языки";
+
+/* Diagnostics */
+"diag.kept_current" = "Без изменений";
+"diag.switched_to" = "Переключено на %@";
+"diag.already_on" = "Уже %@";
+"diag.ignored_no_intervention" = "Игнорировано (без смены)";
+"diag.detecting_kept_current" = "Определение (без изменений)";
+"diag.bilingual_kept_current" = "Двуязычный (без изменений)";
+"diag.ignored" = "Игнорировано";

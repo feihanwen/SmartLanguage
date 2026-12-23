@@ -818,7 +818,8 @@ private struct AppearanceSettingsPane: View {
                 // Interactive Notch Live Preview
                 NotchLivePreviewCard(
                     settings: notch,
-                    descriptor: inputSourceManager.currentInputSource ?? inputSourceManager.availableInputSources.first
+                    descriptor: inputSourceManager.currentInputSource ?? inputSourceManager.availableInputSources.first,
+                    availableSources: inputSourceManager.availableInputSources
                 ) {
                     coordinator.triggerNotchPeek()
                 }
@@ -986,6 +987,7 @@ private struct AppearanceSettingsPane: View {
                     HStack(spacing: 10) {
                         MenuBarStylePreviewCard(
                             style: .dynamicBadge,
+                            sampleBadge: inputSourceManager.currentInputSource?.shortBadge ?? "EN",
                             title: L10n.tr("general.menubar_dynamic_title"),
                             description: L10n.tr("general.menubar_dynamic_desc"),
                             isSelected: coordinator.config.menuBarStyle == .dynamicBadge
@@ -997,6 +999,7 @@ private struct AppearanceSettingsPane: View {
 
                         MenuBarStylePreviewCard(
                             style: .minimalIcon,
+                            sampleBadge: inputSourceManager.currentInputSource?.shortBadge ?? "EN",
                             title: L10n.tr("general.menubar_icon_title"),
                             description: L10n.tr("general.menubar_icon_desc"),
                             isSelected: coordinator.config.menuBarStyle == .minimalIcon
@@ -1426,6 +1429,7 @@ private struct OpenBottomNotchEdgeShape: Shape {
 private struct NotchLivePreviewCard: View {
     let settings: NotchHUDSettings
     let descriptor: InputSourceDescriptor?
+    let availableSources: [InputSourceDescriptor]
     let onPreviewTap: () -> Void
 
     @State private var isHovered = false
@@ -1445,15 +1449,33 @@ private struct NotchLivePreviewCard: View {
     }
 
     private var badgeText: String {
-        descriptor?.shortBadge ?? "中"
+        descriptor?.shortBadge ?? "EN"
     }
 
     private var previousBadgeText: String {
-        badgeText == "EN" || badgeText == "A" ? "中" : "EN"
+        if let alternate = availableSources.first(where: { $0.shortBadge != badgeText }) {
+            return alternate.shortBadge
+        }
+        if badgeText == "EN" || badgeText == "A" {
+            switch L10n.resolvedLanguageCode {
+            case "zh-Hans": return "\u{4E2D}"
+            case "zh-Hant": return "\u{7E41}"
+            case "ja": return "\u{3042}"
+            case "ko": return "\u{D55C}"
+            case "fr": return "FR"
+            case "de": return "DE"
+            case "es": return "ES"
+            case "it": return "IT"
+            case "pt": return "PT"
+            case "ru": return "RU"
+            default: return "A"
+            }
+        }
+        return "EN"
     }
 
     private var displayName: String {
-        let raw = descriptor?.localizedName ?? "简体拼音"
+        let raw = descriptor?.localizedName ?? "ABC"
         if let dash = raw.range(of: " - ") {
             return String(raw[..<dash.lowerBound])
         }
@@ -1888,6 +1910,70 @@ private struct GeneralSettingsPane: View {
                         )
                     )
                     .help(L10n.tr("general.launch_at_login_note"))
+
+                    InsetDivider()
+
+                    SettingsControlRow(
+                        title: L10n.tr("general.language_label"),
+                        subtitle: coordinator.config.appLanguage == .system
+                            ? L10n.tr("general.language_system_auto", AppLanguage.fromCode(L10n.resolvedLanguageCode).nativeDisplayName)
+                            : nil
+                    ) {
+                        Menu {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { coordinator.config.appLanguage == .system },
+                                    set: { _ in coordinator.setAppLanguage(.system) }
+                                )
+                            ) {
+                                Text(L10n.tr("general.language_system"))
+                            }
+
+                            Divider()
+
+                            ForEach(AppLanguage.primaryLanguages) { lang in
+                                Toggle(
+                                    isOn: Binding(
+                                        get: { coordinator.config.appLanguage == lang },
+                                        set: { _ in coordinator.setAppLanguage(lang) }
+                                    )
+                                ) {
+                                    Text(lang.nativeDisplayName)
+                                }
+                            }
+
+                            Divider()
+
+                            Menu(L10n.tr("general.language_more")) {
+                                ForEach(AppLanguage.moreLanguages) { lang in
+                                    Toggle(
+                                        isOn: Binding(
+                                            get: { coordinator.config.appLanguage == lang },
+                                            set: { _ in coordinator.setAppLanguage(lang) }
+                                        )
+                                    ) {
+                                        Text(lang.nativeDisplayName)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(
+                                    coordinator.config.appLanguage == .system
+                                        ? L10n.tr("general.language_system")
+                                        : coordinator.config.appLanguage.nativeDisplayName
+                                )
+                                .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .menuIndicator(.hidden)
+                        .frame(width: 155)
+                    }
 
                     InsetDivider()
 
@@ -2412,6 +2498,7 @@ private struct NotchSourceColorRow: View {
 
 private struct MenuBarStylePreviewCard: View {
     let style: MenuBarDisplayStyle
+    let sampleBadge: String
     let title: String
     let description: String
     let isSelected: Bool
@@ -2426,7 +2513,7 @@ private struct MenuBarStylePreviewCard: View {
                         .font(.system(size: 8.5))
                         .foregroundStyle(.secondary)
                     if style == .dynamicBadge {
-                        Text("中")
+                        Text(sampleBadge)
                             .font(.system(size: 9, weight: .bold))
                             .padding(.horizontal, 4.5)
                             .padding(.vertical, 1)

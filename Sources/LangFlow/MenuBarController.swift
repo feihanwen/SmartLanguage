@@ -59,7 +59,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let isPaused = coordinator.isPaused
         let style = coordinator.config.menuBarStyle
 
-        let renderKey = "\(badge)|\(style.rawValue)|\(isPaused)|\(fullName)"
+        let renderKey = "\(badge)|\(style.rawValue)|\(isPaused)|\(fullName)|\(L10n.resolvedLanguageCode)"
         guard renderKey != lastRenderedKey else { return }
         lastRenderedKey = renderKey
 
