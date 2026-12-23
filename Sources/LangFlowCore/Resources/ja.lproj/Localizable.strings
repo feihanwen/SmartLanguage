@@ -107,9 +107,9 @@
 "general.notch_hud_desc" = "切り替え時にノッチ横へ表示します。";
 "general.notch_style_label" = "スタイル";
 "general.notch_style_classic" = "ウイング";
-"general.notch_style_aurora" = "オーロラ";
-"general.notch_style_drop" = "ドロップ";
-"general.notch_style_minimal" = "パルス";
+"general.notch_style_drop" = "アイランド";
+"general.notch_style_morph" = "モーフ";
+"general.notch_style_minimal" = "エッジ";
 "general.notch_style_frosted" = "グラス";
 "general.notch_mode_label" = "モード";
 "general.notch_mode_switch" = "切り替え時";

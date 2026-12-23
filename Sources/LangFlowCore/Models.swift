@@ -164,10 +164,22 @@ public enum NotchGlowEffect: String, Codable, CaseIterable, Equatable, Hashable,
 
 public enum NotchHUDStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case classicWings
-    case auroraGlow
     case dynamicDrop
+    case morphSwitcher
     case minimalPulse
     case frostedGlass
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if let direct = NotchHUDStyle(rawValue: raw) {
+            self = direct
+        } else if raw == "auroraGlow" {
+            self = .morphSwitcher
+        } else {
+            self = .classicWings
+        }
+    }
 }
 
 public enum NotchColorPalette {

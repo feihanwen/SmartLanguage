@@ -9,7 +9,7 @@
 Auto-switch keyboard input source by app, website, and document language — with a Dynamic Notch HUD.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#privacy)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -37,7 +37,7 @@ Auto-switch keyboard input source by app, website, and document language — wit
 ### 3. Dynamic Notch HUD & Indicators
 <p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="Dynamic Notch HUD" width="560" /></p>
 
-- **Notch HUD**: Switch / Persistent modes, Left / Right / Both wings, glow effects, and custom per-language colors.
+- **Notch HUD**: 5 redesigned styles (*Wings / Island / Morph / Edge / Glass*), Switch / Persistent modes, Left / Right / Both wings, glow effects, and custom per-language colors.
 - **Peek Shortcut**: Press `⌃⌥L` anytime to reveal the current input source.
 - **Extras**: Click-through corner floating badge, hide macOS cursor bubble, hide native menu bar icon, and enhanced CJK / third-party IME compatibility.
 
@@ -45,7 +45,7 @@ Auto-switch keyboard input source by app, website, and document language — wit
 
 ## Install
 
-1. Download **`LangFlow_v1.0.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/LangFlow/releases/latest) (macOS 14.0+, Apple Silicon).
+1. Download **`LangFlow_v1.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/LangFlow/releases/latest) (macOS 14.0+, Apple Silicon).
 2. Drag `LangFlow.app` into `/Applications`.
 3. If macOS blocks the first launch, **right-click `LangFlow.app` → Open**, or run:
    ```bash

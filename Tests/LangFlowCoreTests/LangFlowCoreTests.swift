@@ -1478,7 +1478,7 @@ struct UIContentAndNotchTests {
         #expect(!sm.hasConfirmedTypingInSession)
     }
 
-    @Test("NotchHUDSettings round-trips new style field and defaults legacy JSON to classicWings")
+    @Test("NotchHUDSettings round-trips new style field, migrates legacy auroraGlow, and defaults unknown values")
     func notchHUDStylePersistenceAndDualToneColors() throws {
         let settings = NotchHUDSettings(
             isEnabled: true,
@@ -1492,6 +1492,18 @@ struct UIContentAndNotchTests {
         let decoded = try JSONDecoder().decode(NotchHUDSettings.self, from: data)
         #expect(decoded == settings)
 
+        let morphSettings = NotchHUDSettings(
+            isEnabled: true,
+            style: .morphSwitcher,
+            side: .both,
+            size: .standard,
+            glowEffect: .bottomSweep,
+            isPersistent: false
+        )
+        let morphData = try JSONEncoder().encode(morphSettings)
+        let morphDecoded = try JSONDecoder().decode(NotchHUDSettings.self, from: morphData)
+        #expect(morphDecoded == morphSettings)
+
         let legacyJSON = """
         {
           "isEnabled": true,
@@ -1503,6 +1515,26 @@ struct UIContentAndNotchTests {
         let legacyDecoded = try JSONDecoder().decode(NotchHUDSettings.self, from: legacyJSON)
         #expect(legacyDecoded.style == .classicWings)
         #expect(legacyDecoded.side == .left)
+
+        let auroraJSON = """
+        {
+          "isEnabled": true,
+          "style": "auroraGlow",
+          "side": "both",
+          "size": "standard"
+        }
+        """.data(using: .utf8)!
+        let auroraDecoded = try JSONDecoder().decode(NotchHUDSettings.self, from: auroraJSON)
+        #expect(auroraDecoded.style == .morphSwitcher)
+
+        let unknownJSON = """
+        {
+          "isEnabled": true,
+          "style": "someFutureRemovedStyle"
+        }
+        """.data(using: .utf8)!
+        let unknownDecoded = try JSONDecoder().decode(NotchHUDSettings.self, from: unknownJSON)
+        #expect(unknownDecoded.style == .classicWings)
 
         let zh = InputSourceDescriptor(id: "com.apple.inputmethod.SCIM.ITABC", localizedName: "Pinyin", languages: ["zh-Hans"], isInputMode: true)
         let en = InputSourceDescriptor(id: "com.apple.keylayout.ABC", localizedName: "ABC", languages: ["en"])

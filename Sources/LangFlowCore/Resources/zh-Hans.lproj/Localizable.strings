@@ -106,11 +106,11 @@
 "general.notch_hud_toggle" = "刘海切换动效";
 "general.notch_hud_desc" = "切换输入法时在顶部刘海展示提示。";
 "general.notch_style_label" = "风格";
-"general.notch_style_classic" = "灵动翼";
-"general.notch_style_aurora" = "极光";
-"general.notch_style_drop" = "下沉岛";
-"general.notch_style_minimal" = "微光";
-"general.notch_style_frosted" = "磨砂";
+"general.notch_style_classic" = "对称翼";
+"general.notch_style_drop" = "灵动岛";
+"general.notch_style_morph" = "切换轨";
+"general.notch_style_minimal" = "光刃";
+"general.notch_style_frosted" = "玻璃岛";
 "general.notch_mode_label" = "模式";
 "general.notch_mode_switch" = "切换弹出";
 "general.notch_mode_persistent" = "常驻";

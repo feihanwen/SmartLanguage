@@ -9,7 +9,7 @@
 アプリ・Webサイト・書類の本文言語に応じて入力ソースを自動切替。ノッチ HUD 付き。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#プライバシー)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -37,7 +37,7 @@
 ### 3. ダイナミックノッチ HUD & ミニマル表示
 <p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="ノッチ HUD" width="560" /></p>
 
-- **ノッチアニメーション**：切替時/常時表示、左/右/両側、エフェクト、言語別カスタムカラー。
+- **ノッチアニメーション**：刷新された 5 つのスタイル（`ウイング` / `アイランド` / `モーフ` / `エッジ` / `グラス`）、切替時/常時表示、左/右/両側、エフェクト、言語別カスタムカラー。
 - **クイック確認**：`⌃⌥L` でいつでも現在の入力ソースを表示。
 - **その他**：画面隅の透過フローティングバッジ、システムカーソルバブル非表示、標準メニューバーアイコン非表示、CJK / サードパーティ IME 互換モード。
 
@@ -45,7 +45,7 @@
 
 ## インストール
 
-1. [Releases](https://github.com/feihanwen/LangFlow/releases/latest) から **`LangFlow_v1.0.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
+1. [Releases](https://github.com/feihanwen/LangFlow/releases/latest) から **`LangFlow_v1.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
 2. `.dmg` を開き、`LangFlow.app` を「アプリケーション」へドラッグ。
 3. 初回起動時に警告が出る場合は、**右クリック → 開く**、または以下を実行：
    ```bash

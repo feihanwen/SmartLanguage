@@ -107,9 +107,9 @@
 "general.notch_hud_desc" = "Shows indicator beside the notch on switch.";
 "general.notch_style_label" = "Style";
 "general.notch_style_classic" = "Wings";
-"general.notch_style_aurora" = "Aurora";
-"general.notch_style_drop" = "Drop";
-"general.notch_style_minimal" = "Pulse";
+"general.notch_style_drop" = "Island";
+"general.notch_style_morph" = "Morph";
+"general.notch_style_minimal" = "Edge";
 "general.notch_style_frosted" = "Glass";
 "general.notch_mode_label" = "Mode";
 "general.notch_mode_switch" = "On Switch";

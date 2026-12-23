@@ -9,7 +9,7 @@
 依應用程式、網頁、文件內文自動切換輸入法，搭配動態瀏海提示。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隱私)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -37,7 +37,7 @@
 ### 3. 動態瀏海 HUD & 極簡指示
 <p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="動態瀏海 HUD" width="560" /></p>
 
-- **瀏海切換動效**：支援切換彈出/常駐、左/右/雙翼、多種光效與自訂語言配色。
+- **瀏海切換動效**：全新 5 種風格（`對稱翼` / `靈動島` / `切換軌` / `光刃` / `玻璃島`），支援切換彈出/常駐、左/右/雙翼、多種光效與自訂語言配色。
 - **快捷喚出**：預設 `⌃⌥L` 隨時檢視目前輸入法。
 - **其他細節**：螢幕角落穿透懸浮徽章、隱藏系統游標氣泡、隱藏原生選單列圖示、CJK/第三方輸入法相容模式。
 
@@ -45,7 +45,7 @@
 
 ## 安裝
 
-1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下載 **`LangFlow_v1.0.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下載 **`LangFlow_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
 2. 開啟 `.dmg`，將 `LangFlow.app` 拖入「應用程式」。
 3. 首次開啟若被攔截，**右鍵 `LangFlow.app` → 開啟**，或執行：
    ```bash

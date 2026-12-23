@@ -9,7 +9,7 @@
 按应用、按网页、按文档正文自动切换输入法，搭配灵动刘海提示。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隐私)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -37,7 +37,7 @@
 ### 3. 灵动刘海 HUD & 极简指示
 <p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="灵动刘海 HUD" width="560" /></p>
 
-- **刘海切换动效**：支持切换弹出/常驻、左/右/双翼、多种光效与自定义语言配色。
+- **刘海切换动效**：全新 5 种风格（`对称翼` / `灵动岛` / `切换轨` / `光刃` / `玻璃岛`），支持切换弹出/常驻、左/右/双翼、多种光效与自定义语言配色。
 - **快捷唤出**：默认 `⌃⌥L` 随时查看当前输入法。
 - **其他细节**：屏幕角落穿透悬浮徽章、隐藏系统光标语言气泡、隐藏原生菜单栏图标、CJK/第三方输入法兼容模式（防止切入中文后仍输出英文）。
 
@@ -45,7 +45,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下载 **`LangFlow_v1.0.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下载 **`LangFlow_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
 2. 打开 `.dmg`，将 `LangFlow.app` 拖入「应用程序」。
 3. 首次打开若被拦截，**右键 `LangFlow.app` → 打开**，或执行：
    ```bash
