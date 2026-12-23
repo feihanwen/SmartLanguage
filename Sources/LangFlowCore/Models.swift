@@ -162,6 +162,14 @@ public enum NotchGlowEffect: String, Codable, CaseIterable, Equatable, Hashable,
     case none
 }
 
+public enum NotchHUDStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case classicWings
+    case auroraGlow
+    case dynamicDrop
+    case minimalPulse
+    case frostedGlass
+}
+
 public enum NotchColorPalette {
     public static func normalizeHex(_ raw: String) -> String? {
         var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,6 +209,33 @@ public enum NotchColorPalette {
         return defaultHex(for: descriptor)
     }
 
+    public static func secondaryHex(for descriptor: InputSourceDescriptor, customColors: [String: String]) -> String {
+        if let custom = customColors[descriptor.id],
+           let rgb = rgbComponents(fromHex: custom) {
+            // Derive a harmonious companion gradient stop by deepening and subtly shifting chroma
+            let r2 = max(0.0, min(1.0, rgb.r * 0.72 + 0.08))
+            let g2 = max(0.0, min(1.0, rgb.g * 0.62 + 0.04))
+            let b2 = max(0.0, min(1.0, rgb.b * 0.88 + 0.12))
+            return hexString(r: r2, g: g2, b: b2)
+        }
+        let primaryLang = descriptor.languages.first?.lowercased() ?? ""
+        let lowerID = descriptor.id.lowercased()
+
+        if primaryLang.hasPrefix("zh") || lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("rime") || lowerID.contains("sogou") {
+            return "#FF5E3A"
+        }
+        if primaryLang.hasPrefix("en") || lowerID.contains("keylayout.abc") || lowerID.contains("keylayout.us") {
+            return "#0A84FF"
+        }
+        if primaryLang.hasPrefix("ja") || lowerID.contains("kotoeri") || lowerID.contains("japanese") {
+            return "#FF375F"
+        }
+        if primaryLang.hasPrefix("ko") || lowerID.contains("korean") {
+            return "#00C7BE"
+        }
+        return descriptor.isIME ? "#FF5E3A" : "#6E56CF"
+    }
+
     public static func rgbComponents(fromHex hex: String) -> (r: Double, g: Double, b: Double)? {
         guard let normalized = normalizeHex(hex) else { return nil }
         let valueStr = String(normalized.dropFirst())
@@ -221,6 +256,7 @@ public enum NotchColorPalette {
 
 public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
     public var isEnabled: Bool
+    public var style: NotchHUDStyle
     public var side: NotchDisplaySide
     public var size: NotchIndicatorSize
     public var glowEffect: NotchGlowEffect
@@ -229,6 +265,7 @@ public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
 
     public init(
         isEnabled: Bool = true,
+        style: NotchHUDStyle = .classicWings,
         side: NotchDisplaySide = .both,
         size: NotchIndicatorSize = .standard,
         glowEffect: NotchGlowEffect = .bottomSweep,
@@ -236,6 +273,7 @@ public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
         isPersistent: Bool = false
     ) {
         self.isEnabled = isEnabled
+        self.style = style
         self.side = side
         self.size = size
         self.glowEffect = glowEffect
@@ -245,6 +283,7 @@ public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case isEnabled
+        case style
         case side
         case size
         case glowEffect
@@ -255,6 +294,7 @@ public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.style = try container.decodeIfPresent(NotchHUDStyle.self, forKey: .style) ?? .classicWings
         self.side = try container.decodeIfPresent(NotchDisplaySide.self, forKey: .side) ?? .both
         self.size = try container.decodeIfPresent(NotchIndicatorSize.self, forKey: .size) ?? .standard
         self.glowEffect = try container.decodeIfPresent(NotchGlowEffect.self, forKey: .glowEffect) ?? .bottomSweep
@@ -482,7 +522,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         cjkWorkaroundEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .minimalIcon,
         typingKeyTriggerEnabled: Bool = true,
-        hideSystemCursorIndicator: Bool = true,
+        hideSystemCursorIndicator: Bool = false,
         hideNativeMenuBarInputIndicator: Bool = false,
         notchHUD: NotchHUDSettings = NotchHUDSettings(),
         floatingIndicator: FloatingIndicatorSettings = FloatingIndicatorSettings(),
@@ -534,7 +574,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.cjkWorkaroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .cjkWorkaroundEnabled) ?? true
         self.menuBarStyle = try container.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle) ?? .minimalIcon
         self.typingKeyTriggerEnabled = try container.decodeIfPresent(Bool.self, forKey: .typingKeyTriggerEnabled) ?? true
-        self.hideSystemCursorIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? true
+        self.hideSystemCursorIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? false
         self.hideNativeMenuBarInputIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideNativeMenuBarInputIndicator) ?? false
         self.notchHUD = try container.decodeIfPresent(NotchHUDSettings.self, forKey: .notchHUD) ?? NotchHUDSettings()
         self.floatingIndicator = try container.decodeIfPresent(FloatingIndicatorSettings.self, forKey: .floatingIndicator) ?? FloatingIndicatorSettings()

@@ -211,7 +211,7 @@ struct RuleStoreTests {
         #expect(loaded.browserRulesEnabled == true)
         #expect(loaded.fallbackStrategy == .keepCurrent)
         #expect(loaded.typingKeyTriggerEnabled == true)
-        #expect(loaded.hideSystemCursorIndicator == true)
+        #expect(loaded.hideSystemCursorIndicator == false)
         #expect(loaded.notchHUD == NotchHUDSettings())
     }
 
@@ -314,19 +314,30 @@ struct InputElementClassifierTests {
     @Test("Handles contenteditable generic containers and text-input role descriptions")
     func contentEditableContainers() {
         #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isEditable: true)))
-        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isValueSettable: true, hasSelectedTextRange: true)))
+        #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isValueSettable: true, isSelectedTextSettable: true, hasSelectedTextRange: true)))
         #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", roleDescription: "text entry area")))
         #expect(InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", roleDescription: "文本框")))
+        // Chrome/Blink false-positive regression: read-only AXGroup with AXValue settable + AXSelectedTextRange but AXSelectedText NOT settable
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isValueSettable: true, hasSelectedTextRange: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXList", isEditable: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXList", isValueSettable: true, isSelectedTextSettable: true, hasSelectedTextRange: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXWebArea", isEditable: true)))
+        #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXWebArea", isValueSettable: true, isSelectedTextSettable: true, hasSelectedTextRange: true)))
         #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup", isEditable: false)))
         #expect(!InputElementClassifier.isEditableInput(AXElementAttributes(role: "AXGroup")))
     }
 
-    @Test("I-Beam fallback allows opaque editor surfaces and blocks explicit non-input controls")
+    @Test("I-Beam fallback allows opaque editor surfaces and blocks browsers, webpages, and non-input controls")
     func iBeamFallbackRules() {
         #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: nil, focusedRole: nil))
         #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXWindow", focusedRole: "AXWindow"))
         #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXUnknown", focusedRole: nil))
-        #expect(InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXGroup", focusedRole: "AXGroup"))
+        // Browsers and web areas must never use I-Beam fallback (prevents USACO / article reading false triggers)
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXWindow", focusedRole: "AXWindow", isSupportedBrowser: true))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXGroup", focusedRole: "AXGroup", isSupportedBrowser: true))
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: nil, focusedRole: "AXWebArea"))
+        // Generic containers like AXGroup are no longer eligible even outside browsers
+        #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXGroup", focusedRole: "AXGroup"))
         #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXStaticText", focusedRole: "AXWebArea"))
         #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXButton", focusedRole: nil))
         #expect(!InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: "AXTitleBar", focusedRole: nil))
@@ -1338,5 +1349,367 @@ struct DocumentRuleAndMemoryTests {
         #expect(decoded.documentLanguage.enableWord == true)
         #expect(decoded.documentLanguage.enablePowerPoint == true)
         #expect(decoded.documentLanguage.enableGoogleDocs == true)
+    }
+}
+
+@Suite("UIContentAutoDetect & FinderDefaultIgnore & NotchStyles")
+struct UIContentAndNotchTests {
+    @Test("RememberLast uses first-open UI detection when unremembered, user memory overrides it, and empty page stays nil")
+    func rememberLastUIDetectionPriority() {
+        let config = AppConfig(fallbackStrategy: .rememberLast, browserRulesEnabled: true)
+        let domainKey = RuleResolver.ephemeralDomainContextKey(browserBundleID: "com.google.Chrome", host: "zhihu.com")
+
+        // 1. First open with UI-detected Chinese, no user memory -> switches to detected Chinese
+        let detectedCtx = SwitchContext(
+            bundleIdentifier: "com.google.Chrome",
+            urlString: "https://www.zhihu.com/question/1",
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: "zh"
+        )
+        let detectedDecision = RuleResolver.resolve(context: detectedCtx, config: config, memory: [:], isPaused: false)
+        #expect(detectedDecision.contextKey == domainKey)
+        #expect(detectedDecision.targetInputSourceID == "zh")
+        #expect(detectedDecision.origin == .uiContentAutoDetect(domainKey))
+
+        // 2. Empty / textless page (detectedUIInputSourceID == nil), no user memory -> keeps current (nil)
+        let emptyCtx = SwitchContext(
+            bundleIdentifier: "com.google.Chrome",
+            urlString: "https://blank.example.com",
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: nil
+        )
+        let emptyDecision = RuleResolver.resolve(context: emptyCtx, config: config, memory: [:], isPaused: false)
+        #expect(emptyDecision.targetInputSourceID == nil)
+        #expect(emptyDecision.origin == .fallback)
+
+        // 3. Once user types or manually switches, memory overrides first-open UI detection
+        let memDecision = RuleResolver.resolve(context: detectedCtx, config: config, memory: [domainKey: "en"], isPaused: false)
+        #expect(memDecision.targetInputSourceID == "en")
+        #expect(memDecision.origin == .fallback)
+
+        // 4. AppRule(.rememberLast) and URLRule(.rememberLast) also respect UI detection when unremembered
+        let urlRule = URLRule(pattern: "notes.example.com", matchMode: .domain, strategy: .rememberLast)
+        let customConfig = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.apple.Notes", appName: "Notes", strategy: .rememberLast)],
+            urlRules: [urlRule],
+            fallbackStrategy: .keepCurrent
+        )
+        let appCtx = SwitchContext(bundleIdentifier: "com.apple.Notes", detectedUIInputSourceID: "zh")
+        let appDecision = RuleResolver.resolve(context: appCtx, config: customConfig, memory: [:], isPaused: false)
+        #expect(appDecision.targetInputSourceID == "zh")
+        #expect(appDecision.origin == .uiContentAutoDetect("app:com.apple.Notes"))
+
+        let urlCtx = SwitchContext(
+            bundleIdentifier: "com.google.Chrome",
+            urlString: "https://notes.example.com/1",
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: "ja"
+        )
+        let urlDecision = RuleResolver.resolve(context: urlCtx, config: customConfig, memory: [:], isPaused: false)
+        #expect(urlDecision.targetInputSourceID == "ja")
+        #expect(urlDecision.origin == .uiContentAutoDetect(RuleResolver.urlContextKey(ruleID: urlRule.id)))
+    }
+
+    @Test("Finder and system shells are ignored by default unless user sets an explicit AppRule")
+    func finderAndSystemShellsDefaultIgnore() {
+        let defaultConfig = AppConfig(fallbackStrategy: .rememberLast)
+        let finderCtx = SwitchContext(bundleIdentifier: "com.apple.finder", detectedUIInputSourceID: "zh")
+        let finderDecision = RuleResolver.resolve(
+            context: finderCtx,
+            config: defaultConfig,
+            memory: ["app:com.apple.finder": "en"],
+            isPaused: false
+        )
+        #expect(finderDecision.targetInputSourceID == nil)
+        #expect(finderDecision.origin == .ignored)
+
+        let dockDecision = RuleResolver.resolve(
+            context: SwitchContext(bundleIdentifier: "com.apple.dock", detectedUIInputSourceID: "en"),
+            config: defaultConfig,
+            memory: [:],
+            isPaused: false
+        )
+        #expect(dockDecision.targetInputSourceID == nil)
+        #expect(dockDecision.origin == .ignored)
+
+        // Explicit user AppRule still overrides default ignore
+        let explicitFinderConfig = AppConfig(
+            appRules: [AppRule(bundleIdentifier: "com.apple.finder", appName: "Finder", strategy: .fixed(inputSourceID: "en"))],
+            fallbackStrategy: .rememberLast
+        )
+        let explicitDecision = RuleResolver.resolve(context: finderCtx, config: explicitFinderConfig, memory: [:], isPaused: false)
+        #expect(explicitDecision.targetInputSourceID == "en")
+        #expect(explicitDecision.origin == .appRule("com.apple.finder"))
+    }
+
+    @Test("InputFocusStateMachine confirms real typing once per focused session and resets on blur or context change")
+    func typingConfirmationAfterFocusClick() {
+        var sm = InputFocusStateMachine()
+        _ = sm.appActivated(bundleID: "com.apple.Notes", now: 1.0)
+        #expect(!sm.hasConfirmedTypingInSession)
+
+        // Click into editable input -> focuses without confirming typing
+        let action = sm.mouseClicked(
+            clickID: 1,
+            now: 2.0,
+            hitEditableInput: true,
+            focusedEditableInput: true,
+            clickInsideFocusedElement: true,
+            isSameElementAsActive: false
+        )
+        #expect(action == .triggerSwitch)
+        #expect(sm.isInEditableInput)
+        #expect(!sm.hasConfirmedTypingInSession)
+
+        // First real keystroke confirms typing once; subsequent keystrokes return false
+        #expect(sm.markTypingConfirmedInActiveInput() == true)
+        #expect(sm.hasConfirmedTypingInSession)
+        #expect(sm.markTypingConfirmedInActiveInput() == false)
+
+        // Blur resets confirmation flag
+        _ = sm.axFocusChanged(
+            now: 3.0,
+            isEditableInput: false,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil
+        )
+        #expect(!sm.isInEditableInput)
+        #expect(!sm.hasConfirmedTypingInSession)
+    }
+
+    @Test("NotchHUDSettings round-trips new style field and defaults legacy JSON to classicWings")
+    func notchHUDStylePersistenceAndDualToneColors() throws {
+        let settings = NotchHUDSettings(
+            isEnabled: true,
+            style: .dynamicDrop,
+            side: .both,
+            size: .standard,
+            glowEffect: .bottomSweep,
+            isPersistent: false
+        )
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(NotchHUDSettings.self, from: data)
+        #expect(decoded == settings)
+
+        let legacyJSON = """
+        {
+          "isEnabled": true,
+          "side": "left",
+          "size": "compact",
+          "glowEffect": "borderFlash"
+        }
+        """.data(using: .utf8)!
+        let legacyDecoded = try JSONDecoder().decode(NotchHUDSettings.self, from: legacyJSON)
+        #expect(legacyDecoded.style == .classicWings)
+        #expect(legacyDecoded.side == .left)
+
+        let zh = InputSourceDescriptor(id: "com.apple.inputmethod.SCIM.ITABC", localizedName: "Pinyin", languages: ["zh-Hans"], isInputMode: true)
+        let en = InputSourceDescriptor(id: "com.apple.keylayout.ABC", localizedName: "ABC", languages: ["en"])
+        #expect(NotchColorPalette.secondaryHex(for: zh, customColors: [:]) == "#FF5E3A")
+        #expect(NotchColorPalette.secondaryHex(for: en, customColors: [:]) == "#0A84FF")
+        #expect(NotchColorPalette.normalizeHex(NotchColorPalette.secondaryHex(for: en, customColors: [en.id: "#33AAFF"])) != nil)
+    }
+}
+
+@Suite("ManualOverridePriority & ZeroInterferenceFocusGuards")
+struct ManualOverrideAndFocusGuardTests {
+    @Test("Session manual override beats fixed AppRule, URLRule, and fallback until cleared")
+    func manualOverrideBeatsFixedPresets() {
+        let ghRule = URLRule(pattern: "github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "en"))
+        let config = AppConfig(
+            appRules: [
+                AppRule(bundleIdentifier: "com.microsoft.VSCode", appName: "VS Code", strategy: .fixed(inputSourceID: "en")),
+                AppRule(bundleIdentifier: "com.apple.finder", appName: "Finder", strategy: .ignore)
+            ],
+            urlRules: [ghRule],
+            fallbackStrategy: .fixed(inputSourceID: "en"),
+            browserRulesEnabled: true
+        )
+
+        var mem = BoundedContextMemory()
+
+        // 1. Fixed AppRule overridden by session manual switch
+        let vscodeKey = RuleResolver.appContextKey(bundleIdentifier: "com.microsoft.VSCode")
+        mem.enterContext(vscodeKey)
+        mem.recordManualSwitch(sourceID: "zh")
+        mem.leaveCurrentContext(currentSourceID: "zh")
+
+        let vscodeCtx = SwitchContext(bundleIdentifier: "com.microsoft.VSCode")
+        let vscodeDecision = RuleResolver.resolve(
+            context: vscodeCtx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(vscodeDecision.targetInputSourceID == "zh")
+        #expect(vscodeDecision.origin == .manualOverride(vscodeKey))
+
+        // Leaving after read-only visit must NOT clear or alter manual override
+        mem.enterContext(vscodeKey)
+        mem.leaveCurrentContext(currentSourceID: "ja")
+        #expect(mem.manualOverrides[vscodeKey] == "zh")
+
+        // Clearing overrides on app termination reverts to fixed preset
+        mem.clearManualOverrides(forBundleID: "com.microsoft.VSCode")
+        let vscodeReverted = RuleResolver.resolve(
+            context: vscodeCtx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(vscodeReverted.targetInputSourceID == "en")
+        #expect(vscodeReverted.origin == .appRule("com.microsoft.VSCode"))
+
+        // 2. Fixed URLRule overridden by session manual switch
+        let urlKey = RuleResolver.urlContextKey(ruleID: ghRule.id)
+        mem.enterContext(urlKey)
+        mem.recordManualSwitch(sourceID: "zh")
+        let ghCtx = SwitchContext(
+            bundleIdentifier: "com.google.Chrome",
+            urlString: "https://github.com/apple/swift",
+            isSupportedBrowser: true
+        )
+        let ghDecision = RuleResolver.resolve(
+            context: ghCtx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(ghDecision.targetInputSourceID == "zh")
+        #expect(ghDecision.origin == .manualOverride(urlKey))
+
+        // Updating/removing rule clears override
+        mem.clearManualOverride(forKey: urlKey)
+        let ghReverted = RuleResolver.resolve(
+            context: ghCtx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(ghReverted.targetInputSourceID == "en")
+        #expect(ghReverted.origin == .urlRule(ghRule.id))
+
+        // 3. Fixed fallback overridden by session manual switch
+        let unknownKey = RuleResolver.appContextKey(bundleIdentifier: "com.example.App")
+        mem.enterContext(unknownKey)
+        mem.recordManualSwitch(sourceID: "fr")
+        let fallbackDecision = RuleResolver.resolve(
+            context: SwitchContext(bundleIdentifier: "com.example.App"),
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(fallbackDecision.targetInputSourceID == "fr")
+        #expect(fallbackDecision.origin == .manualOverride(unknownKey))
+
+        // 4. Ignore rule still beats manualOverrides (e.g. Finder)
+        let finderKey = RuleResolver.appContextKey(bundleIdentifier: "com.apple.finder")
+        let ignoredDecision = RuleResolver.resolve(
+            context: SwitchContext(bundleIdentifier: "com.apple.finder"),
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: [finderKey: "zh"],
+            isPaused: false
+        )
+        #expect(ignoredDecision.targetInputSourceID == nil)
+        #expect(ignoredDecision.origin == .ignored)
+
+        // 5. Manual overrides are session-only and never exported to persisted memory.json
+        #expect(mem.manualOverrides.keys.contains(unknownKey))
+        let persisted = mem.exportPersistedAppMemory()
+        mem.clearManualOverrides(forBundleID: "com.example.App")
+        #expect(mem.manualOverrides[unknownKey] == nil)
+        #expect(persisted[unknownKey] == "fr")
+    }
+
+    @Test("BoundedContextMemory only updates manualOverrides when a manual switch happened in the visit")
+    func manualOverrideTracksFinalLeavingSourceOnlyOnManualSwitch() {
+        var mem = BoundedContextMemory()
+        let key = "app:com.example.Editor"
+
+        // Read-only visit must NOT create manual override
+        mem.enterContext(key)
+        mem.leaveCurrentContext(currentSourceID: "zh")
+        #expect(mem.manualOverrides[key] == nil)
+
+        // Typing confirmation without manual switch must NOT create manual override
+        mem.enterContext(key)
+        mem.confirmInputInteraction(effectiveSourceID: "zh")
+        mem.leaveCurrentContext(currentSourceID: "zh")
+        #expect(mem.manualOverrides[key] == nil)
+
+        // Manual switch records immediately and updates to final leaving language if switched again
+        mem.enterContext(key)
+        mem.recordManualSwitch(sourceID: "zh")
+        #expect(mem.manualOverrides[key] == "zh")
+        mem.recordManualSwitch(sourceID: "ja")
+        mem.leaveCurrentContext(currentSourceID: "ja")
+        #expect(mem.manualOverrides[key] == "ja")
+    }
+
+    @Test("InputFocusStateMachine blocks non-input clicks, browser autofocus, and context-change focus restores")
+    func strictZeroInterferenceFocusGuards() {
+        var sm = InputFocusStateMachine()
+
+        // 1. Clicking a sidebar/content item outside the input box suppresses auto-focus even AFTER activationGraceWindow
+        _ = sm.appActivated(bundleID: "com.tencent.xinWeChat", now: 1.0)
+        sm.recordMouseClick(now: 10.0)
+        #expect(sm.axFocusChanged(
+            now: 10.10,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: 1,
+            isSupportedBrowser: false
+        ) == .noAction)
+
+        // 2. In browsers, unclicked axFocusChanged (webpage autofocus / tab restore) ALWAYS returns .noAction
+        _ = sm.appActivated(bundleID: "com.google.Chrome", now: 20.0)
+        #expect(sm.axFocusChanged(
+            now: 25.0,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil,
+            isSupportedBrowser: true
+        ) == .noAction)
+
+        // Explicit click inside a browser input field DOES trigger switch
+        sm.recordMouseClick(now: 26.0)
+        #expect(sm.axFocusChanged(
+            now: 26.05,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: true,
+            latestClickID: 2,
+            isSupportedBrowser: true
+        ) == .triggerSwitch)
+
+        // 3. Non-browser context change enforces contextChangeGraceWindow (1.2s) against focus restoration
+        _ = sm.appActivated(bundleID: "com.microsoft.Word", now: 40.0)
+        _ = sm.browserContextChanged(now: 45.0)
+        #expect(sm.axFocusChanged(
+            now: 45.5,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil,
+            isSupportedBrowser: false
+        ) == .noAction)
+        // After contextChangeGraceWindow with no recent click (e.g. keyboard focus shortcut), triggers normally
+        #expect(sm.axFocusChanged(
+            now: 46.5,
+            isEditableInput: true,
+            isSameElementAsActive: false,
+            clickLandedInElement: false,
+            latestClickID: nil,
+            isSupportedBrowser: false
+        ) == .triggerSwitch)
     }
 }

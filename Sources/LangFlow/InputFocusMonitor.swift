@@ -13,6 +13,7 @@ public enum TypingKeyResolution {
 public final class InputFocusMonitor {
     public var onInputFocused: ((String, pid_t, AXUIElement?, String) -> Void)?
     public var onTypingKeyCheck: ((String, pid_t, AXUIElement?, String) -> TypingKeyResolution)?
+    public var onConfirmedTypingInActiveInput: (() -> Void)?
     public var onBrowserCloseShortcut: (() -> Void)?
     public var onPotentialManualSwitchKey: (() -> Void)?
     public var onDiagnosticEvent: ((String) -> Void)?
@@ -25,9 +26,33 @@ public final class InputFocusMonitor {
         "com.google.GeminiMacOS",
         "com.google.antigravity"
     ]
-    private static let hardAncestorStops: Set<String> = [
+    private static let ancestorStopRoles: Set<String> = [
         "AXWindow",
-        "AXApplication"
+        "AXApplication",
+        "AXWebArea",
+        "AXTabGroup",
+        "AXTab",
+        "AXToolbar",
+        "AXTitleBar",
+        "AXMenuBar",
+        "AXMenu",
+        "AXMenuItem",
+        "AXButton",
+        "AXRadioButton",
+        "AXCheckBox",
+        "AXPopUpButton",
+        "AXLink",
+        "AXScrollBar",
+        "AXSplitter",
+        "AXList",
+        "AXOutline",
+        "AXTable"
+    ]
+    private static let directInputRoles: Set<String> = [
+        "AXTextField",
+        "AXTextArea",
+        "AXSearchField",
+        "AXComboBox"
     ]
 
     private let selfBundleID: String?
@@ -244,7 +269,7 @@ public final class InputFocusMonitor {
     }
 
     public func notifyBrowserContextChanged() {
-        _ = stateMachine.browserContextChanged()
+        _ = stateMachine.browserContextChanged(now: ProcessInfo.processInfo.systemUptime)
         activeInputElement = nil
         cachedFocusedAttrs = nil
         if let bundleID = activeBundleID, let pid = activePID {
@@ -253,7 +278,7 @@ public final class InputFocusMonitor {
     }
 
     public func notifyDocumentContextChanged() {
-        _ = stateMachine.browserContextChanged()
+        _ = stateMachine.browserContextChanged(now: ProcessInfo.processInfo.systemUptime)
         activeInputElement = nil
         cachedFocusedAttrs = nil
         if let bundleID = activeBundleID, let pid = activePID {
@@ -312,11 +337,6 @@ public final class InputFocusMonitor {
     }
 
     private func evaluateTypingKeyDown(keyCode: UInt16, flags: CGEventFlags) -> KeyInterceptDecision {
-        // Ultra-fast O(1) bailout when disabled or session already resolved
-        guard isTypingKeyTriggerEnabled, !stateMachine.isInEditableInput else {
-            return .passThrough
-        }
-
         let hasCmdCtrlOrOpt = flags.contains(.maskCommand)
             || flags.contains(.maskControl)
             || flags.contains(.maskAlternate)
@@ -324,6 +344,19 @@ public final class InputFocusMonitor {
             keyCode: keyCode,
             hasCommandControlOrOption: hasCmdCtrlOrOpt
         ) else {
+            return .passThrough
+        }
+
+        // Fast O(1) path when already focused in an editable input:
+        // confirm real typing once per session without ever intercepting or delaying the keystroke.
+        if stateMachine.isInEditableInput {
+            if stateMachine.markTypingConfirmedInActiveInput() {
+                onConfirmedTypingInActiveInput?()
+            }
+            return .passThrough
+        }
+
+        guard isTypingKeyTriggerEnabled || !stateMachine.hasConfirmedTypingInSession else {
             return .passThrough
         }
 
@@ -364,6 +397,14 @@ public final class InputFocusMonitor {
             isSupportedBrowser: isBrowser
         )
         guard isTypingTarget else {
+            return .passThrough
+        }
+
+        // When first-keystroke auto-switch is disabled by user preference, still confirm real typing
+        // for accurate `.rememberLast` memory without intercepting the key.
+        if !isTypingKeyTriggerEnabled {
+            _ = stateMachine.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: false)
+            onConfirmedTypingInActiveInput?()
             return .passThrough
         }
 
@@ -497,7 +538,7 @@ public final class InputFocusMonitor {
 
         let rawHitElement = rawElementAt(point: quartzPoint, in: targetAppElement)
         let hitRole = rawHitElement.flatMap { Self.stringAttribute($0, key: kAXRoleAttribute as String) }
-        let editableHitElement = rawHitElement.flatMap { Self.findEditableAncestor(from: $0) }
+        let rawEditableHit = rawHitElement.flatMap { Self.findEditableAncestor(from: $0) }
 
         let focusedElement = copyFocusedElement(from: targetAppElement, pid: targetPID)
         let focusedAttrs = focusedElement.map { Self.extractAttributes(from: $0) }
@@ -508,10 +549,28 @@ public final class InputFocusMonitor {
         let focusedEditable = focusedAttrs.map { InputElementClassifier.isEditableInput($0) } ?? false
         let clickInsideFocused = focusedElement.flatMap { Self.elementFrame($0)?.contains(quartzPoint) } ?? false
 
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
+        let editableHitElement: AXUIElement?
+        if isBrowser && !focusedEditable, let candidate = rawEditableHit {
+            let candidateAttrs = Self.extractAttributes(from: candidate)
+            if let r = candidateAttrs.role, Self.directInputRoles.contains(r) {
+                editableHitElement = candidate
+            } else if candidateAttrs.isEditable == true {
+                editableHitElement = candidate
+            } else {
+                editableHitElement = nil
+            }
+        } else {
+            editableHitElement = rawEditableHit
+        }
         let usedIBeamFallback = !focusedEditable
             && editableHitElement == nil
             && isIBeam
-            && InputElementClassifier.allowsOpaqueIBeamFallback(hitRole: hitRole, focusedRole: focusedRole)
+            && InputElementClassifier.allowsOpaqueIBeamFallback(
+                hitRole: hitRole,
+                focusedRole: focusedRole,
+                isSupportedBrowser: isBrowser
+            )
 
         // Cold-start Chromium / Electron AX trees may need ~140ms to materialize after enabling AXEnhancedUserInterface.
         if !isRetry
@@ -564,7 +623,7 @@ public final class InputFocusMonitor {
 
         if action == .triggerSwitch {
             activeInputElement = candidateElement
-            Self.logger.info("Click triggered switch: app=\(bundleID, privacy: .public) role=\(roleLabel, privacy: .public) iBeam=\(isIBeam)")
+            Self.logger.info("Click triggered switch: app=\(bundleID, privacy: .public) role=\(roleLabel, privacy: .public) hit=\(hitRole ?? "nil", privacy: .public) focused=\(focusedRole ?? "nil", privacy: .public) focusedEd=\(focusedEditable) iBeam=\(isIBeam)")
             onInputFocused?(bundleID, targetPID, candidateElement, roleLabel)
         } else {
             if !focusedEditable && !usedIBeamFallback {
@@ -614,20 +673,23 @@ public final class InputFocusMonitor {
         if isEditable,
            let pt = latestClickQuartzPoint,
            (now - latestClickTime) <= stateMachine.clickCorrelationWindow {
-            if let focusedElement, Self.elementFrame(focusedElement)?.contains(pt) == true {
-                clickLandedInElement = true
-            } else if editableElementAt(point: pt, in: appElement) != nil {
+            if let focusedElement, let frame = Self.elementFrame(focusedElement) {
+                clickLandedInElement = frame.contains(pt)
+            } else if let hitEditable = editableElementAt(point: pt, in: appElement),
+                      Self.sameElement(hitEditable, focusedElement) {
                 clickLandedInElement = true
             }
         }
 
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
         let isSame = Self.sameElement(focusedElement, activeInputElement)
         let action = stateMachine.axFocusChanged(
             now: now,
             isEditableInput: isEditable,
             isSameElementAsActive: isSame,
             clickLandedInElement: clickLandedInElement,
-            latestClickID: latestClickID
+            latestClickID: latestClickID,
+            isSupportedBrowser: isBrowser
         )
 
         let roleLabel = focusedRole ?? "nil"
@@ -730,15 +792,14 @@ public final class InputFocusMonitor {
 
     private static func findEditableAncestor(from startElement: AXUIElement) -> AXUIElement? {
         var current: AXUIElement? = startElement
-        for depth in 0...10 {
+        for _ in 0...10 {
             guard let element = current else { break }
+            if let role = stringAttribute(element, key: kAXRoleAttribute as String),
+               ancestorStopRoles.contains(role) {
+                break
+            }
             if isEditableInput(element) {
                 return element
-            }
-            if depth > 0,
-               let role = stringAttribute(element, key: kAXRoleAttribute as String),
-               hardAncestorStops.contains(role) {
-                break
             }
             current = parentElement(of: element)
         }

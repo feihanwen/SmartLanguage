@@ -840,6 +840,28 @@ private struct AppearanceSettingsPane: View {
                     if notch.isEnabled {
                         InsetDivider()
 
+                        // Compact 5-style visual pill strip
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L10n.tr("general.notch_style_label"))
+                                .font(.system(size: 13))
+                            HStack(spacing: 6) {
+                                ForEach(NotchHUDStyle.allCases, id: \.self) { style in
+                                    NotchStyleOptionChip(
+                                        style: style,
+                                        isSelected: notch.style == style
+                                    ) {
+                                        var copy = notch
+                                        copy.style = style
+                                        coordinator.updateNotchHUDSettings(copy, preview: true)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        InsetDivider()
+
                         SettingsControlRow(title: L10n.tr("general.notch_mode_label")) {
                             Picker(
                                 "",
@@ -860,73 +882,79 @@ private struct AppearanceSettingsPane: View {
                             .frame(width: 190)
                         }
 
-                        InsetDivider()
+                        if notch.style != .dynamicDrop && notch.style != .frostedGlass {
+                            InsetDivider()
 
-                        SettingsControlRow(title: L10n.tr("general.notch_side_label")) {
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { notch.side },
-                                    set: { side in
-                                        var copy = notch
-                                        copy.side = side
-                                        coordinator.updateNotchHUDSettings(copy, preview: true)
-                                    }
-                                )
-                            ) {
-                                Text(L10n.tr("general.notch_side_left")).tag(NotchDisplaySide.left)
-                                Text(L10n.tr("general.notch_side_both")).tag(NotchDisplaySide.both)
-                                Text(L10n.tr("general.notch_side_right")).tag(NotchDisplaySide.right)
+                            SettingsControlRow(title: L10n.tr("general.notch_side_label")) {
+                                Picker(
+                                    "",
+                                    selection: Binding(
+                                        get: { notch.side },
+                                        set: { side in
+                                            var copy = notch
+                                            copy.side = side
+                                            coordinator.updateNotchHUDSettings(copy, preview: true)
+                                        }
+                                    )
+                                ) {
+                                    Text(L10n.tr("general.notch_side_left")).tag(NotchDisplaySide.left)
+                                    Text(L10n.tr("general.notch_side_both")).tag(NotchDisplaySide.both)
+                                    Text(L10n.tr("general.notch_side_right")).tag(NotchDisplaySide.right)
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 190)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 190)
                         }
 
-                        InsetDivider()
+                        if notch.style != .minimalPulse {
+                            InsetDivider()
 
-                        SettingsControlRow(title: L10n.tr("general.notch_size_label")) {
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { notch.size },
-                                    set: { size in
-                                        var copy = notch
-                                        copy.size = size
-                                        coordinator.updateNotchHUDSettings(copy, preview: true)
-                                    }
-                                )
-                            ) {
-                                Text(L10n.tr("general.notch_size_compact")).tag(NotchIndicatorSize.compact)
-                                Text(L10n.tr("general.notch_size_standard")).tag(NotchIndicatorSize.standard)
+                            SettingsControlRow(title: L10n.tr("general.notch_size_label")) {
+                                Picker(
+                                    "",
+                                    selection: Binding(
+                                        get: { notch.size },
+                                        set: { size in
+                                            var copy = notch
+                                            copy.size = size
+                                            coordinator.updateNotchHUDSettings(copy, preview: true)
+                                        }
+                                    )
+                                ) {
+                                    Text(L10n.tr("general.notch_size_compact")).tag(NotchIndicatorSize.compact)
+                                    Text(L10n.tr("general.notch_size_standard")).tag(NotchIndicatorSize.standard)
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 190)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 190)
                         }
 
-                        InsetDivider()
+                        if notch.style != .auroraGlow {
+                            InsetDivider()
 
-                        SettingsControlRow(title: L10n.tr("general.notch_effect_label")) {
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { notch.glowEffect },
-                                    set: { effect in
-                                        var copy = notch
-                                        copy.glowEffect = effect
-                                        coordinator.updateNotchHUDSettings(copy, preview: true)
-                                    }
-                                )
-                            ) {
-                                Text(L10n.tr("general.notch_effect_sweep")).tag(NotchGlowEffect.bottomSweep)
-                                Text(L10n.tr("general.notch_effect_flash")).tag(NotchGlowEffect.borderFlash)
-                                Text(L10n.tr("general.notch_effect_both")).tag(NotchGlowEffect.both)
-                                Text(L10n.tr("general.notch_effect_none")).tag(NotchGlowEffect.none)
+                            SettingsControlRow(title: L10n.tr("general.notch_effect_label")) {
+                                Picker(
+                                    "",
+                                    selection: Binding(
+                                        get: { notch.glowEffect },
+                                        set: { effect in
+                                            var copy = notch
+                                            copy.glowEffect = effect
+                                            coordinator.updateNotchHUDSettings(copy, preview: true)
+                                        }
+                                    )
+                                ) {
+                                    Text(L10n.tr("general.notch_effect_sweep")).tag(NotchGlowEffect.bottomSweep)
+                                    Text(L10n.tr("general.notch_effect_flash")).tag(NotchGlowEffect.borderFlash)
+                                    Text(L10n.tr("general.notch_effect_both")).tag(NotchGlowEffect.both)
+                                    Text(L10n.tr("general.notch_effect_none")).tag(NotchGlowEffect.none)
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 240)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 240)
                         }
 
                         if !inputSourceManager.availableInputSources.isEmpty {
@@ -1134,6 +1162,60 @@ private struct AppearanceSettingsPane: View {
     }
 }
 
+// MARK: - Notch Style Selector Chip
+
+private struct NotchStyleOptionChip: View {
+    let style: NotchHUDStyle
+    let isSelected: Bool
+    let action: () -> Void
+
+    private var label: String {
+        switch style {
+        case .classicWings: return L10n.tr("general.notch_style_classic")
+        case .auroraGlow: return L10n.tr("general.notch_style_aurora")
+        case .dynamicDrop: return L10n.tr("general.notch_style_drop")
+        case .minimalPulse: return L10n.tr("general.notch_style_minimal")
+        case .frostedGlass: return L10n.tr("general.notch_style_frosted")
+        }
+    }
+
+    private var iconName: String {
+        switch style {
+        case .classicWings: return "rectangle.split.3x1"
+        case .auroraGlow: return "sparkles"
+        case .dynamicDrop: return "rectangle.expand.vertical"
+        case .minimalPulse: return "minus"
+        case .frostedGlass: return "capsule.inset.filled"
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: iconName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .padding(.horizontal, 4)
+            .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.78))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(isSelected ? Color.accentColor.opacity(0.60) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.1 : 0.6)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Live Notch Preview
 
 private struct NotchLivePreviewCard: View {
@@ -1147,6 +1229,13 @@ private struct NotchLivePreviewCard: View {
         guard let descriptor else { return .cyan }
         let hex = NotchColorPalette.resolvedHex(for: descriptor, customColors: settings.customSourceColors)
         guard let c = NotchColorPalette.rgbComponents(fromHex: hex) else { return .cyan }
+        return Color(red: c.r, green: c.g, blue: c.b)
+    }
+
+    private var secondaryColor: Color {
+        guard let descriptor else { return .blue }
+        let hex = NotchColorPalette.secondaryHex(for: descriptor, customColors: settings.customSourceColors)
+        guard let c = NotchColorPalette.rgbComponents(fromHex: hex) else { return .blue }
         return Color(red: c.r, green: c.g, blue: c.b)
     }
 
@@ -1177,18 +1266,156 @@ private struct NotchLivePreviewCard: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(height: 76)
+                    .frame(height: 82)
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .stroke(Color.primary.opacity(isHovered ? 0.22 : 0.10), lineWidth: 0.8)
                     )
 
-                // Top simulated menu bar + notch wing
-                HStack(spacing: 0) {
-                    if settings.isEnabled {
-                        HStack(spacing: 0) {
-                            // Left wing
-                            if settings.side == .left || settings.side == .both {
+                // Top simulated menu bar + notch preview per selected style
+                if !settings.isEnabled {
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 0,
+                        bottomLeadingRadius: 7,
+                        bottomTrailingRadius: 7,
+                        topTrailingRadius: 0,
+                        style: .continuous
+                    )
+                    .fill(Color.black)
+                    .frame(width: 84, height: 22)
+                } else if settings.style == .frostedGlass {
+                    VStack(spacing: 5) {
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 7,
+                            bottomTrailingRadius: 7,
+                            topTrailingRadius: 0,
+                            style: .continuous
+                        )
+                        .fill(Color.black)
+                        .frame(width: 84, height: 20)
+
+                        HStack(spacing: 6) {
+                            Image(systemName: (descriptor?.isIME ?? true) ? "character.bubble.fill" : "globe")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(accentColor)
+                            Text(badgeText)
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(accentColor.opacity(0.30))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                .stroke(accentColor.opacity(0.55), lineWidth: 0.6)
+                                        )
+                                )
+                            if settings.size == .standard {
+                                Text(displayName)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().fill(Color.black.opacity(0.28)))
+                                .overlay(Capsule().stroke(accentColor.opacity(0.45), lineWidth: 0.8))
+                        )
+                    }
+                } else if settings.style == .dynamicDrop {
+                    VStack(spacing: 3) {
+                        Spacer().frame(height: 18)
+                        HStack(spacing: 6) {
+                            Image(systemName: (descriptor?.isIME ?? true) ? "character.bubble.fill" : "globe")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(accentColor)
+                            if settings.size == .standard {
+                                Text("EN →")
+                                    .font(.system(size: 9.0, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.48))
+                            }
+                            Text(badgeText)
+                                .font(.system(size: 10.0, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(accentColor.opacity(0.26))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                .stroke(accentColor.opacity(0.55), lineWidth: 0.6)
+                                        )
+                                )
+                            if settings.size == .standard {
+                                Text(displayName)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.94))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+
+                        Capsule()
+                            .fill(LinearGradient(colors: [accentColor, secondaryColor], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: 28, height: 2.2)
+                            .padding(.bottom, 3)
+                    }
+                    .frame(minWidth: settings.size == .compact ? 114 : 176)
+                    .background(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 13,
+                            bottomTrailingRadius: 13,
+                            topTrailingRadius: 0,
+                            style: .continuous
+                        )
+                        .fill(Color.black)
+                        .overlay(
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: 0,
+                                bottomLeadingRadius: 13,
+                                bottomTrailingRadius: 13,
+                                topTrailingRadius: 0,
+                                style: .continuous
+                            )
+                            .fill(
+                                LinearGradient(
+                                    colors: [accentColor.opacity(0.20), .clear],
+                                    startPoint: .bottom,
+                                    endPoint: .top
+                                )
+                            )
+                        )
+                    )
+                } else {
+                    // Classic Wings, Aurora Glow, Minimal Pulse
+                    HStack(spacing: 0) {
+                        if settings.side == .left || settings.side == .both {
+                            if settings.style == .minimalPulse {
+                                if settings.side == .both {
+                                    Circle()
+                                        .fill(accentColor)
+                                        .frame(width: 6, height: 6)
+                                        .padding(.horizontal, 9)
+                                } else {
+                                    VStack(spacing: 2) {
+                                        Text(badgeText)
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundStyle(.white)
+                                        Capsule()
+                                            .fill(LinearGradient(colors: [accentColor, secondaryColor], startPoint: .leading, endPoint: .trailing))
+                                            .frame(width: 14, height: 2)
+                                    }
+                                    .padding(.horizontal, 10)
+                                }
+                            } else {
                                 HStack(spacing: 5) {
                                     Image(systemName: (descriptor?.isIME ?? true) ? "character.bubble.fill" : "globe")
                                         .font(.system(size: settings.size == .compact ? 9.5 : 11, weight: .semibold))
@@ -1218,14 +1445,24 @@ private struct NotchLivePreviewCard: View {
                                 .padding(.leading, 10)
                                 .padding(.trailing, 8)
                             }
+                        }
 
-                            // Physical notch cutout
-                            Rectangle()
-                                .fill(Color.black)
-                                .frame(width: 84, height: 24)
+                        Rectangle()
+                            .fill(Color.black)
+                            .frame(width: 84, height: 24)
 
-                            // Right wing
-                            if settings.side == .right || settings.side == .both {
+                        if settings.side == .right || settings.side == .both {
+                            if settings.style == .minimalPulse {
+                                VStack(spacing: 2) {
+                                    Text(badgeText)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(.white)
+                                    Capsule()
+                                        .fill(LinearGradient(colors: [accentColor, secondaryColor], startPoint: .leading, endPoint: .trailing))
+                                        .frame(width: 14, height: 2)
+                                }
+                                .padding(.horizontal, 10)
+                            } else {
                                 HStack(spacing: 5) {
                                     if settings.side == .right && settings.size == .standard {
                                         Image(systemName: (descriptor?.isIME ?? true) ? "character.bubble.fill" : "globe")
@@ -1258,53 +1495,44 @@ private struct NotchLivePreviewCard: View {
                                 .padding(.trailing, 10)
                             }
                         }
-                        .frame(height: 24)
-                        .background(
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: 0,
-                                bottomLeadingRadius: 8,
-                                bottomTrailingRadius: 8,
-                                topTrailingRadius: 0,
-                                style: .continuous
-                            )
-                            .fill(Color.black)
-                        )
-                        .overlay(
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: 0,
-                                bottomLeadingRadius: 8,
-                                bottomTrailingRadius: 8,
-                                topTrailingRadius: 0,
-                                style: .continuous
-                            )
-                            .stroke(
-                                (settings.glowEffect == .borderFlash || settings.glowEffect == .both)
-                                    ? accentColor.opacity(0.7)
-                                    : Color.clear,
-                                lineWidth: 1
-                            )
-                        )
-                        .overlay(alignment: .bottom) {
-                            if settings.glowEffect == .bottomSweep || settings.glowEffect == .both {
-                                LinearGradient(
-                                    colors: [.clear, accentColor.opacity(0.9), .clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(height: 1.8)
-                                .padding(.horizontal, 12)
-                            }
-                        }
-                    } else {
+                    }
+                    .frame(height: 24)
+                    .background(
                         UnevenRoundedRectangle(
                             topLeadingRadius: 0,
-                            bottomLeadingRadius: 7,
-                            bottomTrailingRadius: 7,
+                            bottomLeadingRadius: 8,
+                            bottomTrailingRadius: 8,
                             topTrailingRadius: 0,
                             style: .continuous
                         )
                         .fill(Color.black)
-                        .frame(width: 84, height: 22)
+                    )
+                    .overlay(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 8,
+                            bottomTrailingRadius: 8,
+                            topTrailingRadius: 0,
+                            style: .continuous
+                        )
+                        .stroke(
+                            settings.style == .auroraGlow
+                                ? AnyShapeStyle(LinearGradient(colors: [accentColor, secondaryColor, .white.opacity(0.75), accentColor], startPoint: .leading, endPoint: .trailing))
+                                : AnyShapeStyle((settings.glowEffect == .borderFlash || settings.glowEffect == .both) ? accentColor.opacity(0.7) : Color.clear),
+                            lineWidth: settings.style == .auroraGlow ? 1.6 : 1.0
+                        )
+                    )
+                    .shadow(color: settings.style == .auroraGlow ? accentColor.opacity(0.55) : .clear, radius: 5, y: 1)
+                    .overlay(alignment: .bottom) {
+                        if settings.style != .auroraGlow && (settings.glowEffect == .bottomSweep || settings.glowEffect == .both) {
+                            LinearGradient(
+                                colors: [.clear, secondaryColor.opacity(0.85), accentColor.opacity(0.95), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(height: 1.8)
+                            .padding(.horizontal, 12)
+                        }
                     }
                 }
 
@@ -1357,6 +1585,7 @@ private struct GeneralSettingsPane: View {
                 SettingsGroup(title: L10n.tr("general.startup_perm_title")) {
                     SettingsToggleRow(
                         title: L10n.tr("general.launch_at_login"),
+                        subtitle: coordinator.launchAtLoginError,
                         isOn: Binding(
                             get: { coordinator.launchAtLoginEnabled },
                             set: { coordinator.setLaunchAtLogin($0) }
@@ -1716,7 +1945,15 @@ private struct GeneralSettingsPane: View {
                                     .foregroundStyle(.secondary)
 
                                 Button(L10n.tr("general.reveal_config")) {
-                                    NSWorkspace.shared.activateFileViewerSelecting([coordinator.ruleStore.configURL])
+                                    let configURL = coordinator.ruleStore.configURL
+                                    let fm = FileManager.default
+                                    if fm.fileExists(atPath: configURL.path) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([configURL])
+                                    } else {
+                                        let dirURL = configURL.deletingLastPathComponent()
+                                        try? fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                                        NSWorkspace.shared.open(dirURL)
+                                    }
                                 }
                                 .controlSize(.small)
                             }
@@ -1832,6 +2069,12 @@ private struct ShortcutRecorderButton: View {
         }
         .buttonStyle(.plain)
         .onDisappear {
+            stopRecording()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            stopRecording()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             stopRecording()
         }
     }

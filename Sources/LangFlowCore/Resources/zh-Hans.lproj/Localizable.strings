@@ -105,6 +105,12 @@
 "general.deep_cursor_cancelled_msg" = "已取消或授权失败。";
 "general.notch_hud_toggle" = "刘海切换动效";
 "general.notch_hud_desc" = "切换输入法时在顶部刘海展示提示。";
+"general.notch_style_label" = "风格";
+"general.notch_style_classic" = "灵动翼";
+"general.notch_style_aurora" = "极光";
+"general.notch_style_drop" = "下沉岛";
+"general.notch_style_minimal" = "微光";
+"general.notch_style_frosted" = "磨砂";
 "general.notch_mode_label" = "模式";
 "general.notch_mode_switch" = "切换弹出";
 "general.notch_mode_persistent" = "常驻";
@@ -154,6 +160,7 @@
 "general.languages_count" = "%d 个输入源";
 "general.reveal_config" = "配置文件";
 "general.version" = "LangFlow %@";
+"general.launch_at_login_error" = "请先将 LangFlow 移至「应用程序」目录，或在「登录项」中允许后重试。";
 
 /* Document Language Auto-Detection & Memory */
 "menu.doc_remembered" = "%@ · 已记住：%@";

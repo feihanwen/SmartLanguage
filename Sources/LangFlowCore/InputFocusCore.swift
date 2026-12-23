@@ -50,6 +50,7 @@ public enum InputElementClassifier {
         "AXMenuBar",
         "AXMenu",
         "AXMenuItem",
+        "AXMenuButton",
         "AXButton",
         "AXLink",
         "AXImage",
@@ -63,6 +64,21 @@ public enum InputElementClassifier {
         "AXTable",
         "AXRow",
         "AXCell",
+        "AXList",
+        "AXWebArea",
+        "AXScrollArea",
+        "AXScrollBar",
+        "AXHeading",
+        "AXSheet",
+        "AXDialog",
+        "AXDrawer",
+        "AXSlider",
+        "AXProgressIndicator",
+        "AXBusyIndicator",
+        "AXValueIndicator",
+        "AXIncrementor",
+        "AXDisclosureTriangle",
+        "AXColorWell",
         "AXSplitter",
         "AXTitleBar"
     ]
@@ -89,10 +105,7 @@ public enum InputElementClassifier {
         "AXWindow",
         "AXApplication",
         "AXUnknown",
-        "AXGroup",
-        "AXClient",
-        "AXScrollArea",
-        "AXGenericElement"
+        "AXClient"
     ]
 
     public static func isEditableInput(_ attrs: AXElementAttributes) -> Bool {
@@ -128,7 +141,7 @@ public enum InputElementClassifier {
             return true
         }
 
-        if attrs.isValueSettable && attrs.hasSelectedTextRange {
+        if attrs.isValueSettable && attrs.isSelectedTextSettable && attrs.hasSelectedTextRange {
             return true
         }
 
@@ -137,8 +150,15 @@ public enum InputElementClassifier {
 
     /// Fallback for GPU-rendered editors (e.g., Zed) that do not expose standard AXTextArea nodes.
     /// Returns true only when the cursor is an I-Beam and the hit/focused AX role is opaque/generic
-    /// rather than an explicit non-input element like static webpage text, buttons, tabs, or title bars.
-    public static func allowsOpaqueIBeamFallback(hitRole: String?, focusedRole: String?) -> Bool {
+    /// rather than a browser webpage or explicit non-input element.
+    public static func allowsOpaqueIBeamFallback(
+        hitRole: String?,
+        focusedRole: String?,
+        isSupportedBrowser: Bool = false
+    ) -> Bool {
+        if isSupportedBrowser || focusedRole == "AXWebArea" {
+            return false
+        }
         if let hitRole, opaqueFallbackBlockedRoles.contains(hitRole) {
             return false
         }
@@ -298,24 +318,31 @@ public enum KeyboardTriggerAction: Equatable, Sendable {
 
 public struct InputFocusStateMachine: Equatable, Sendable {
     public let activationGraceWindow: TimeInterval
+    public let contextChangeGraceWindow: TimeInterval
     public let clickCorrelationWindow: TimeInterval
 
     public private(set) var activeBundleID: String?
     public private(set) var lastAppActivationTime: TimeInterval
+    public private(set) var lastContextChangeTime: TimeInterval
     public private(set) var lastMouseClickTime: TimeInterval
     public private(set) var isInEditableInput: Bool
+    public private(set) var hasConfirmedTypingInSession: Bool
     public private(set) var lastTriggeredClickID: UInt64?
 
     public init(
-        activationGraceWindow: TimeInterval = 0.30,
+        activationGraceWindow: TimeInterval = 0.45,
+        contextChangeGraceWindow: TimeInterval = 1.2,
         clickCorrelationWindow: TimeInterval = 0.35
     ) {
         self.activationGraceWindow = activationGraceWindow
+        self.contextChangeGraceWindow = contextChangeGraceWindow
         self.clickCorrelationWindow = clickCorrelationWindow
         self.activeBundleID = nil
         self.lastAppActivationTime = -.infinity
+        self.lastContextChangeTime = -.infinity
         self.lastMouseClickTime = -.infinity
         self.isInEditableInput = false
+        self.hasConfirmedTypingInSession = false
         self.lastTriggeredClickID = nil
     }
 
@@ -323,23 +350,39 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         activeBundleID = bundleID
         lastAppActivationTime = now
         isInEditableInput = false
+        hasConfirmedTypingInSession = false
         lastTriggeredClickID = nil
         return .noAction
     }
 
-    public mutating func browserContextChanged() -> InputFocusAction {
+    public mutating func browserContextChanged(now: TimeInterval = -.infinity) -> InputFocusAction {
+        if now.isFinite {
+            lastContextChangeTime = now
+        }
         isInEditableInput = false
+        hasConfirmedTypingInSession = false
         lastTriggeredClickID = nil
         return .noAction
     }
 
     public mutating func resetSession() {
         isInEditableInput = false
+        hasConfirmedTypingInSession = false
         lastTriggeredClickID = nil
     }
 
     public mutating func recordMouseClick(now: TimeInterval) {
         lastMouseClickTime = now
+    }
+
+    /// Marks real printable typing inside an already-focused input box once per session.
+    /// Returns `true` only on the first confirmed typing keystroke of the active session.
+    public mutating func markTypingConfirmedInActiveInput() -> Bool {
+        guard isInEditableInput, !hasConfirmedTypingInSession else {
+            return false
+        }
+        hasConfirmedTypingInSession = true
+        return true
     }
 
     public mutating func typingKeyPressed(
@@ -353,6 +396,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
             return .passThrough
         }
         isInEditableInput = true
+        hasConfirmedTypingInSession = true
         return needsLanguageSwitch ? .interceptAndSwitch : .markSessionWithoutSwitch
     }
 
@@ -370,6 +414,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         if !clickedInput {
             if !focusedEditableInput {
                 isInEditableInput = false
+                hasConfirmedTypingInSession = false
                 lastTriggeredClickID = nil
             }
             return .noAction
@@ -384,6 +429,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         }
 
         isInEditableInput = true
+        hasConfirmedTypingInSession = false
         lastTriggeredClickID = clickID
         return .triggerSwitch
     }
@@ -393,22 +439,43 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         isEditableInput: Bool,
         isSameElementAsActive: Bool,
         clickLandedInElement: Bool,
-        latestClickID: UInt64?
+        latestClickID: UInt64?,
+        isSupportedBrowser: Bool = false
     ) -> InputFocusAction {
         if !isEditableInput {
             isInEditableInput = false
+            hasConfirmedTypingInSession = false
+            lastTriggeredClickID = nil
+            return .noAction
+        }
+
+        let recentClick = (now - lastMouseClickTime) <= clickCorrelationWindow
+
+        // If the user just clicked somewhere OUTSIDE the input box (e.g. a sidebar item, list row,
+        // or reading area) and the app auto-focused an input field, do NOT switch input source.
+        if recentClick && !clickLandedInElement {
+            isInEditableInput = false
+            hasConfirmedTypingInSession = false
+            lastTriggeredClickID = nil
+            return .noAction
+        }
+
+        // In browsers, never switch on webpage autofocus or tab focus restoration; only an explicit
+        // click inside an input field (or the first printable keystroke) should trigger switching.
+        if isSupportedBrowser && !clickLandedInElement {
+            isInEditableInput = false
+            hasConfirmedTypingInSession = false
             lastTriggeredClickID = nil
             return .noAction
         }
 
         let withinActivationGrace = (now - lastAppActivationTime) < activationGraceWindow
-        if withinActivationGrace {
-            let recentClick = (now - lastMouseClickTime) <= clickCorrelationWindow
-            guard recentClick && clickLandedInElement else {
-                isInEditableInput = false
-                lastTriggeredClickID = nil
-                return .noAction
-            }
+        let withinContextGrace = (now - lastContextChangeTime) < contextChangeGraceWindow
+        if (withinActivationGrace || withinContextGrace) && !(recentClick && clickLandedInElement) {
+            isInEditableInput = false
+            hasConfirmedTypingInSession = false
+            lastTriggeredClickID = nil
+            return .noAction
         }
 
         if isInEditableInput && isSameElementAsActive {
@@ -416,7 +483,8 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         }
 
         isInEditableInput = true
-        if (now - lastMouseClickTime) <= clickCorrelationWindow {
+        hasConfirmedTypingInSession = false
+        if recentClick {
             lastTriggeredClickID = latestClickID
         }
         return .triggerSwitch
@@ -443,6 +511,9 @@ public struct BoundedContextMemory: Equatable, Sendable {
     public private(set) var domainEntries: [String: MemoryEntry] = [:]
     public private(set) var documentEntries: [String: MemoryEntry] = [:]
     public private(set) var ephemeralDocumentEntries: [String: MemoryEntry] = [:]
+    /// Session-only manual overrides that take precedence over `.fixed` preset rules until the app exits
+    /// or the user edits/removes the rule. Never persisted to disk.
+    public private(set) var manualOverrides: [String: String] = [:]
     public private(set) var currentContextKey: String = ""
     public private(set) var hasInputInteractionInVisit: Bool = false
     public private(set) var hasManualSwitchInVisit: Bool = false
@@ -532,6 +603,7 @@ public struct BoundedContextMemory: Equatable, Sendable {
     public mutating func recordManualSwitch(sourceID: String) {
         guard !currentContextKey.isEmpty, !sourceID.isEmpty else { return }
         hasManualSwitchInVisit = true
+        manualOverrides[currentContextKey] = sourceID
         setValue(sourceID, forKey: currentContextKey)
     }
 
@@ -554,18 +626,42 @@ public struct BoundedContextMemory: Equatable, Sendable {
               !currentSourceID.isEmpty else {
             return
         }
+        if hasManualSwitchInVisit {
+            manualOverrides[currentContextKey] = currentSourceID
+        }
         setValue(currentSourceID, forKey: currentContextKey)
+    }
+
+    public mutating func clearManualOverride(forKey key: String) {
+        manualOverrides.removeValue(forKey: key)
+    }
+
+    public mutating func clearManualOverrides(forBundleID bundleID: String) {
+        let appKey = RuleResolver.appContextKey(bundleIdentifier: bundleID)
+        let domainPrefix = "domain:\(bundleID):"
+        manualOverrides.removeValue(forKey: appKey)
+        manualOverrides = manualOverrides.filter { !$0.key.hasPrefix(domainPrefix) }
+    }
+
+    public mutating func clearAllURLManualOverrides() {
+        manualOverrides = manualOverrides.filter { !$0.key.hasPrefix("url:") }
     }
 
     public mutating func clearBrowserDomains(browserBundleID: String) {
         let prefix = "domain:\(browserBundleID):"
         domainEntries = domainEntries.filter { !$0.key.hasPrefix(prefix) }
+        manualOverrides = manualOverrides.filter { !$0.key.hasPrefix(prefix) }
     }
 
     public mutating func pruneBrowserDomains(browserBundleID: String, activeHosts: Set<String>) {
         let normalizedHosts = Set(activeHosts.map { $0.lowercased() })
         let prefix = "domain:\(browserBundleID):"
         domainEntries = domainEntries.filter { key, _ in
+            guard key.hasPrefix(prefix) else { return true }
+            let host = String(key.dropFirst(prefix.count))
+            return normalizedHosts.contains(host)
+        }
+        manualOverrides = manualOverrides.filter { key, _ in
             guard key.hasPrefix(prefix) else { return true }
             let host = String(key.dropFirst(prefix.count))
             return normalizedHosts.contains(host)
@@ -583,6 +679,7 @@ public struct BoundedContextMemory: Equatable, Sendable {
     }
 
     public mutating func removeMemory(forKey key: String) {
+        manualOverrides.removeValue(forKey: key)
         if Self.isEphemeralDomainKey(key) {
             domainEntries.removeValue(forKey: key)
         } else if Self.isEphemeralDocumentKey(key) {

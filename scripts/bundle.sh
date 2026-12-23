@@ -45,6 +45,80 @@ done
 cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/en.lproj" "${RESOURCES_DIR}/"
 cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/zh-Hans.lproj" "${RESOURCES_DIR}/"
 
+# Generate AppIcon.icns using native AppKit + iconutil (matches in-app sidebar icon)
+echo "Generating AppIcon.icns..."
+ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/LangFlow.iconset.XXXXXX")"
+mv "${ICONSET_DIR}" "${ICONSET_DIR}.iconset"
+ICONSET_DIR="${ICONSET_DIR}.iconset"
+swift - "${ICONSET_DIR}" <<'SWIFT'
+import AppKit
+import Foundation
+
+let outDir = CommandLine.arguments[1]
+let specs: [(String, Int)] = [
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024),
+]
+
+for (name, px) in specs {
+    let size = CGFloat(px)
+    let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: px,
+        pixelsHigh: px,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    )!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+
+    let pad = size * 0.08
+    let rect = NSRect(x: pad, y: pad, width: size - pad * 2, height: size - pad * 2)
+    let radius = rect.width * 0.225
+    let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+    let gradient = NSGradient(
+        starting: NSColor(srgbRed: 0.08, green: 0.56, blue: 0.96, alpha: 1.0),
+        ending: NSColor(srgbRed: 0.14, green: 0.72, blue: 0.72, alpha: 1.0)
+    )!
+    gradient.draw(in: path, angle: -45)
+
+    let symConfig = NSImage.SymbolConfiguration(pointSize: size * 0.40, weight: .semibold)
+    if let sym = NSImage(systemSymbolName: "keyboard.fill", accessibilityDescription: nil)?.withSymbolConfiguration(symConfig) {
+        let tinted = NSImage(size: sym.size, flipped: false) { r in
+            sym.draw(in: r)
+            NSColor.white.set()
+            r.fill(using: .sourceAtop)
+            return true
+        }
+        let maxW = rect.width * 0.68
+        let scale = min(maxW / max(1, sym.size.width), (rect.height * 0.56) / max(1, sym.size.height))
+        let drawW = sym.size.width * scale
+        let drawH = sym.size.height * scale
+        let drawRect = NSRect(x: (size - drawW) / 2, y: (size - drawH) / 2, width: drawW, height: drawH)
+        tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+    }
+
+    NSGraphicsContext.restoreGraphicsState()
+    let data = rep.representation(using: .png, properties: [:])!
+    try! data.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+}
+SWIFT
+iconutil -c icns "${ICONSET_DIR}" -o "${RESOURCES_DIR}/AppIcon.icns"
+rm -rf "${ICONSET_DIR}"
+
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,6 +130,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <string>LangFlow</string>
     <key>CFBundleExecutable</key>
     <string>LangFlow</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.langflow.app</string>
     <key>CFBundleInfoDictionaryVersion</key>

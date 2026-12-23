@@ -105,6 +105,12 @@
 "general.deep_cursor_cancelled_msg" = "Cancelled or authorization failed.";
 "general.notch_hud_toggle" = "Notch Switch Animation";
 "general.notch_hud_desc" = "Shows indicator beside the notch on switch.";
+"general.notch_style_label" = "Style";
+"general.notch_style_classic" = "Wings";
+"general.notch_style_aurora" = "Aurora";
+"general.notch_style_drop" = "Drop";
+"general.notch_style_minimal" = "Pulse";
+"general.notch_style_frosted" = "Glass";
 "general.notch_mode_label" = "Mode";
 "general.notch_mode_switch" = "On Switch";
 "general.notch_mode_persistent" = "Always";
@@ -154,6 +160,7 @@
 "general.languages_count" = "%d sources";
 "general.reveal_config" = "Config File";
 "general.version" = "LangFlow %@";
+"general.launch_at_login_error" = "Move LangFlow to Applications or approve it in Login Items.";
 
 /* Document Language Auto-Detection & Memory */
 "menu.doc_remembered" = "%@ · Remembered: %@";

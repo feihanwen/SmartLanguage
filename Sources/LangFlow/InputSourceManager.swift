@@ -89,7 +89,13 @@ public final class InputSourceManager: ObservableObject {
         guard let cfList = TISCreateInputSourceList(filter as CFDictionary, false)?.takeRetainedValue() else {
             return
         }
-        let sources = (cfList as NSArray).compactMap { $0 as! TISInputSource? }
+        let sources = (cfList as NSArray).compactMap { item -> TISInputSource? in
+            let ref = item as CFTypeRef
+            guard CFGetTypeID(ref) == TISInputSourceGetTypeID() else {
+                return nil
+            }
+            return unsafeDowncast(ref, to: TISInputSource.self)
+        }
 
         var newMap: [String: TISInputSource] = [:]
         var newDescriptorMap: [String: InputSourceDescriptor] = [:]
@@ -304,7 +310,7 @@ public final class InputSourceManager: ObservableObject {
 
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: remaining)
-                guard let self, self.switchGeneration == generation || self.waitingForSourceID == id else { return }
+                guard let self, self.switchGeneration == generation else { return }
                 self.resumeWaiterIfMatches(force: true)
             }
         }

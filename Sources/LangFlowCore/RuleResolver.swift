@@ -7,6 +7,8 @@ public struct SwitchContext: Equatable, Sendable {
     public let documentIdentity: DocumentIdentity?
     public let detectedDocumentInputSourceID: String?
     public let isDocumentDetectionPending: Bool
+    public let detectedUIInputSourceID: String?
+    public let isUIDetectionPending: Bool
 
     public init(
         bundleIdentifier: String,
@@ -14,7 +16,9 @@ public struct SwitchContext: Equatable, Sendable {
         isSupportedBrowser: Bool = false,
         documentIdentity: DocumentIdentity? = nil,
         detectedDocumentInputSourceID: String? = nil,
-        isDocumentDetectionPending: Bool = false
+        isDocumentDetectionPending: Bool = false,
+        detectedUIInputSourceID: String? = nil,
+        isUIDetectionPending: Bool = false
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.urlString = urlString
@@ -22,16 +26,20 @@ public struct SwitchContext: Equatable, Sendable {
         self.documentIdentity = documentIdentity
         self.detectedDocumentInputSourceID = detectedDocumentInputSourceID
         self.isDocumentDetectionPending = isDocumentDetectionPending
+        self.detectedUIInputSourceID = detectedUIInputSourceID
+        self.isUIDetectionPending = isUIDetectionPending
     }
 }
 
 public enum MatchOrigin: Equatable, Sendable {
     case paused
+    case manualOverride(String)
     case urlRule(UUID)
     case appRule(String)
     case documentMemory(String)
     case documentAutoDetect(String)
     case documentBilingualKeepCurrent
+    case uiContentAutoDetect(String)
     case fallback
     case ignored
 }
@@ -49,6 +57,18 @@ public struct SwitchDecision: Equatable, Sendable {
 }
 
 public enum RuleResolver {
+    /// macOS system shell apps that should never auto-switch or record language memory
+    /// unless the user explicitly configures an AppRule for them.
+    public static let defaultIgnoredBundleIDs: Set<String> = [
+        "com.apple.finder",
+        "com.apple.dock",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+        "com.apple.WindowManager",
+        "com.apple.loginwindow",
+        "com.apple.ScreenSaver.Engine"
+    ]
+
     public static func appContextKey(bundleIdentifier: String) -> String {
         "app:\(bundleIdentifier)"
     }
@@ -62,11 +82,13 @@ public enum RuleResolver {
     }
 
     /// Resolves the desired input source according to strict priority:
-    /// Paused > Browser URL Rule (most specific) > App Rule > Ephemeral Browser Domain Memory (when rememberLast) > Global Fallback.
+    /// Paused > Explicit/Default Ignore > Session Manual Override > Fixed Preset (URL > App) >
+    /// Document Memory/Detection > RememberLast User Memory > First-open UI Content Detection > Global Fallback.
     public static func resolve(
         context: SwitchContext,
         config: AppConfig,
         memory: [String: String],
+        manualOverrides: [String: String] = [:],
         isPaused: Bool
     ) -> SwitchDecision {
         let appKey = appContextKey(bundleIdentifier: context.bundleIdentifier)
@@ -87,7 +109,8 @@ public enum RuleResolver {
                     matchedURLRule.strategy,
                     contextKey: key,
                     origin: .urlRule(matchedURLRule.id),
-                    memory: memory
+                    memory: memory,
+                    manualOverrides: manualOverrides
                 )
             }
             if let docDecision = resolveDocumentDecision(context: context, config: config, memory: memory) {
@@ -98,7 +121,9 @@ public enum RuleResolver {
                 matchedURLRule.strategy,
                 contextKey: key,
                 origin: .urlRule(matchedURLRule.id),
-                memory: memory
+                memory: memory,
+                manualOverrides: manualOverrides,
+                detectedUIInputSourceID: context.detectedUIInputSourceID
             )
         }
 
@@ -109,7 +134,9 @@ public enum RuleResolver {
                     appRule.strategy,
                     contextKey: appKey,
                     origin: .appRule(appRule.bundleIdentifier),
-                    memory: memory
+                    memory: memory,
+                    manualOverrides: manualOverrides,
+                    detectedUIInputSourceID: nil
                 )
             }
             if let docDecision = resolveDocumentDecision(context: context, config: config, memory: memory) {
@@ -121,18 +148,26 @@ public enum RuleResolver {
                let urlString = context.urlString,
                let host = URLRuleMatcher.extractHost(from: urlString) {
                 let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
-                return SwitchDecision(
-                    targetInputSourceID: memory[domainKey],
+                return resolveRememberLast(
                     contextKey: domainKey,
-                    origin: .appRule(appRule.bundleIdentifier)
+                    origin: .appRule(appRule.bundleIdentifier),
+                    memory: memory,
+                    detectedUIInputSourceID: context.detectedUIInputSourceID
                 )
             }
             return applyStrategy(
                 appRule.strategy,
                 contextKey: appKey,
                 origin: .appRule(appRule.bundleIdentifier),
-                memory: memory
+                memory: memory,
+                manualOverrides: manualOverrides,
+                detectedUIInputSourceID: context.detectedUIInputSourceID
             )
+        }
+
+        // 2.2 Default-ignored system shell apps (Finder, Dock, Control Center, etc.)
+        if defaultIgnoredBundleIDs.contains(context.bundleIdentifier) {
+            return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .ignored)
         }
 
         // 2.5 Document-level memory & content auto-detection (Word, PowerPoint, Google Docs/Slides/Sheets)
@@ -145,6 +180,9 @@ public enum RuleResolver {
         case .keepCurrent:
             return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .fallback)
         case .fixed(let id):
+            if let overrideID = manualOverrides[appKey] {
+                return SwitchDecision(targetInputSourceID: overrideID, contextKey: appKey, origin: .manualOverride(appKey))
+            }
             return SwitchDecision(targetInputSourceID: id, contextKey: appKey, origin: .fallback)
         case .rememberLast:
             if context.isSupportedBrowser,
@@ -152,13 +190,19 @@ public enum RuleResolver {
                let urlString = context.urlString,
                let host = URLRuleMatcher.extractHost(from: urlString) {
                 let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
-                return SwitchDecision(
-                    targetInputSourceID: memory[domainKey],
+                return resolveRememberLast(
                     contextKey: domainKey,
-                    origin: .fallback
+                    origin: .fallback,
+                    memory: memory,
+                    detectedUIInputSourceID: context.detectedUIInputSourceID
                 )
             }
-            return SwitchDecision(targetInputSourceID: memory[appKey], contextKey: appKey, origin: .fallback)
+            return resolveRememberLast(
+                contextKey: appKey,
+                origin: .fallback,
+                memory: memory,
+                detectedUIInputSourceID: context.detectedUIInputSourceID
+            )
         }
     }
 
@@ -220,17 +264,46 @@ public enum RuleResolver {
         )
     }
 
+    private static func resolveRememberLast(
+        contextKey: String,
+        origin: MatchOrigin,
+        memory: [String: String],
+        detectedUIInputSourceID: String?
+    ) -> SwitchDecision {
+        if let remembered = memory[contextKey] {
+            return SwitchDecision(targetInputSourceID: remembered, contextKey: contextKey, origin: origin)
+        }
+        if let detectedUI = detectedUIInputSourceID {
+            return SwitchDecision(
+                targetInputSourceID: detectedUI,
+                contextKey: contextKey,
+                origin: .uiContentAutoDetect(contextKey)
+            )
+        }
+        return SwitchDecision(targetInputSourceID: nil, contextKey: contextKey, origin: origin)
+    }
+
     private static func applyStrategy(
         _ strategy: RuleStrategy,
         contextKey: String,
         origin: MatchOrigin,
-        memory: [String: String]
+        memory: [String: String],
+        manualOverrides: [String: String] = [:],
+        detectedUIInputSourceID: String? = nil
     ) -> SwitchDecision {
         switch strategy {
         case .fixed(let id):
+            if let overrideID = manualOverrides[contextKey] {
+                return SwitchDecision(targetInputSourceID: overrideID, contextKey: contextKey, origin: .manualOverride(contextKey))
+            }
             return SwitchDecision(targetInputSourceID: id, contextKey: contextKey, origin: origin)
         case .rememberLast:
-            return SwitchDecision(targetInputSourceID: memory[contextKey], contextKey: contextKey, origin: origin)
+            return resolveRememberLast(
+                contextKey: contextKey,
+                origin: origin,
+                memory: memory,
+                detectedUIInputSourceID: detectedUIInputSourceID
+            )
         case .ignore:
             return SwitchDecision(targetInputSourceID: nil, contextKey: contextKey, origin: .ignored)
         }

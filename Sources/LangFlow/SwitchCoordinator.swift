@@ -30,6 +30,7 @@ public final class SwitchCoordinator: ObservableObject {
     @Published public private(set) var currentDocumentDetection: CachedDocumentDetection?
     @Published public private(set) var browserJavaScriptHintVisible: Bool = false
     @Published public private(set) var launchAtLoginEnabled: Bool = false
+    @Published public private(set) var launchAtLoginError: String?
     @Published public private(set) var isDeepCursorIndicatorDisabled: Bool = false
     @Published public private(set) var isNativeMenuBarIndicatorHidden: Bool = false
     @Published public private(set) var lastDiagnosticEvent: String = ""
@@ -42,6 +43,8 @@ public final class SwitchCoordinator: ObservableObject {
     public let documentWindowMonitor: DocumentWindowMonitor
     public let documentContentExtractor: DocumentContentExtractor
     public let documentDetectionCache: DocumentDetectionCache
+    public let uiContentExtractor: UIContentExtractor
+    public let uiDetectionCache: UIContentDetectionCache
     public let inputFocusMonitor: InputFocusMonitor
     public let ruleStore: RuleStore
     public let notchHUDController: NotchHUDController
@@ -71,19 +74,32 @@ public final class SwitchCoordinator: ObservableObject {
         browserMonitor: BrowserMonitor = BrowserMonitor(),
         documentWindowMonitor: DocumentWindowMonitor = DocumentWindowMonitor(),
         documentContentExtractor: DocumentContentExtractor = DocumentContentExtractor(),
+        uiContentExtractor: UIContentExtractor = UIContentExtractor(),
         inputFocusMonitor: InputFocusMonitor? = nil,
         notchHUDController: NotchHUDController? = nil,
         floatingIndicatorController: FloatingIndicatorController? = nil
     ) {
         self.ruleStore = ruleStore
-        self.config = ruleStore.load()
-        self.contextMemory = BoundedContextMemory(persistedAppEntries: ruleStore.loadMemory())
+        let loadedConfig = ruleStore.load()
+        var initialMemory = BoundedContextMemory(persistedAppEntries: ruleStore.loadMemory())
+        // Clean up any historical persisted memory for default-ignored system shells (e.g. Finder)
+        // unless the user explicitly configured an AppRule for them.
+        for ignoredBundleID in RuleResolver.defaultIgnoredBundleIDs {
+            let hasExplicitRule = loadedConfig.appRules.contains { $0.bundleIdentifier == ignoredBundleID && $0.isEnabled }
+            if !hasExplicitRule {
+                initialMemory.removeMemory(forKey: RuleResolver.appContextKey(bundleIdentifier: ignoredBundleID))
+            }
+        }
+        self.config = loadedConfig
+        self.contextMemory = initialMemory
         self.inputSourceManager = inputSourceManager
         self.permissionManager = permissionManager
         self.browserMonitor = browserMonitor
         self.documentWindowMonitor = documentWindowMonitor
         self.documentContentExtractor = documentContentExtractor
         self.documentDetectionCache = DocumentDetectionCache(extractor: documentContentExtractor)
+        self.uiContentExtractor = uiContentExtractor
+        self.uiDetectionCache = UIContentDetectionCache(extractor: uiContentExtractor)
         self.selfBundleID = Bundle.main.bundleIdentifier
         self.inputFocusMonitor = inputFocusMonitor ?? InputFocusMonitor(selfBundleID: Bundle.main.bundleIdentifier)
         self.notchHUDController = notchHUDController ?? NotchHUDController()
@@ -183,6 +199,16 @@ public final class SwitchCoordinator: ObservableObject {
 
             if let newDocIdentity {
                 self.triggerDocumentPreheatIfNeeded(identity: newDocIdentity, browser: browser, pid: app.pid)
+            } else if didURLChange {
+                self.triggerUIContentPreheatIfNeeded(
+                    bundleID: app.bundleIdentifier,
+                    pid: app.pid,
+                    urlString: normalizedURL,
+                    isBrowser: true,
+                    docIdentity: nil,
+                    delayMs: 350,
+                    retryOnInsufficientDelayMs: 900
+                )
             }
         }
 
@@ -219,6 +245,14 @@ public final class SwitchCoordinator: ObservableObject {
         inputFocusMonitor.onTypingKeyCheck = { [weak self] bundleID, pid, element, roleLabel in
             guard let self else { return .noSwitchNeeded }
             return self.handleTypingKeyCheck(bundleID: bundleID, pid: pid, element: element, roleLabel: roleLabel)
+        }
+
+        inputFocusMonitor.onConfirmedTypingInActiveInput = { [weak self] in
+            guard let self, !self.isPaused, !self.activeContextKey.isEmpty else { return }
+            if let currentID = self.inputSourceManager.currentInputSource?.id {
+                self.contextMemory.confirmInputInteraction(effectiveSourceID: currentID)
+                self.scheduleMemorySaveIfNeeded()
+            }
         }
 
         inputFocusMonitor.onBrowserCloseShortcut = { [weak self] in
@@ -387,8 +421,17 @@ public final class SwitchCoordinator: ObservableObject {
     }
 
     private func handleAppTerminated(bundleID: String) {
+        contextMemory.clearManualOverrides(forBundleID: bundleID)
         if SupportedBrowser.match(bundleIdentifier: bundleID) != nil {
             contextMemory.clearBrowserDomains(browserBundleID: bundleID)
+            uiDetectionCache.clearBrowserDomains(browserBundleID: bundleID)
+            let hasOtherBrowserRunning = NSWorkspace.shared.runningApplications.contains { app in
+                guard let id = app.bundleIdentifier, id != bundleID else { return false }
+                return SupportedBrowser.match(bundleIdentifier: id) != nil
+            }
+            if !hasOtherBrowserRunning {
+                contextMemory.clearAllURLManualOverrides()
+            }
         }
         if let appTag = NativeDocumentIdentityParser.appTag(for: bundleID) {
             contextMemory.clearEphemeralDocuments(appTag: appTag)
@@ -431,6 +474,18 @@ public final class SwitchCoordinator: ObservableObject {
 
         inputFocusMonitor.attach(bundleID: bundleID, pid: app.processIdentifier)
         updateActiveContextKey(didChangeContext: true)
+
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
+        if !isBrowser && !NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
+            triggerUIContentPreheatIfNeeded(
+                bundleID: bundleID,
+                pid: app.processIdentifier,
+                urlString: nil,
+                isBrowser: false,
+                docIdentity: nil,
+                delayMs: 120
+            )
+        }
     }
 
     private func handleTypingKeyCheck(bundleID: String, pid: pid_t, element: AXUIElement?, roleLabel: String) -> TypingKeyResolution {
@@ -504,20 +559,40 @@ public final class SwitchCoordinator: ObservableObject {
         let cachedDetection = docIdentity.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
         let isPending = isDocumentDetectionPending(for: docIdentity)
 
+        let eligibleUIKey = eligibleUIContentContextKey(
+            bundleID: bundleID,
+            urlString: isBrowser ? urlToUse : nil,
+            isBrowser: isBrowser,
+            docIdentity: docIdentity
+        )
+        let cachedUIDetection = eligibleUIKey.flatMap { uiDetectionCache.cachedResult(for: $0) }
+        let isUIPending = eligibleUIKey.map { uiDetectionCache.isInFlight(for: $0) } ?? false
+
         let context = SwitchContext(
             bundleIdentifier: bundleID,
             urlString: isBrowser ? urlToUse : nil,
             isSupportedBrowser: isBrowser,
             documentIdentity: docIdentity,
             detectedDocumentInputSourceID: cachedDetection?.resolvedInputSourceID,
-            isDocumentDetectionPending: isPending
+            isDocumentDetectionPending: isPending,
+            detectedUIInputSourceID: cachedUIDetection?.resolvedInputSourceID,
+            isUIDetectionPending: isUIPending
         )
         let decision = RuleResolver.resolve(
             context: context,
             config: config,
             memory: contextMemory.lookupDictionary,
+            manualOverrides: contextMemory.manualOverrides,
             isPaused: isPaused
         )
+
+        if decision.origin == .ignored {
+            if !activeContextKey.isEmpty {
+                contextMemory.enterContext("")
+                activeContextKey = ""
+            }
+            return .noSwitchNeeded
+        }
 
         if activeContextKey != decision.contextKey {
             contextMemory.enterContext(decision.contextKey)
@@ -526,7 +601,7 @@ public final class SwitchCoordinator: ObservableObject {
 
         let currentID = inputSourceManager.currentInputSource?.id
         guard let targetID = decision.targetInputSourceID, targetID != currentID else {
-            // Do not lock an old input source into document memory while detection is still in-flight
+            // Real printable typing occurred: confirm interaction unless document detection is still in-flight
             if !isPending, let effective = decision.targetInputSourceID ?? currentID {
                 contextMemory.confirmInputInteraction(effectiveSourceID: effective)
                 scheduleMemorySaveIfNeeded()
@@ -640,6 +715,41 @@ public final class SwitchCoordinator: ObservableObject {
 
         let isPending = isDocumentDetectionPending(for: docIdentity)
 
+        // First-open UI text auto-detection for `.rememberLast` contexts without user memory or document content
+        var cachedUIDetection: CachedUIDetection? = nil
+        var isUIPending = false
+        if docIdentity == nil,
+           let uiKey = eligibleUIContentContextKey(
+               bundleID: app.bundleIdentifier,
+               urlString: isBrowser ? urlToUse : nil,
+               isBrowser: isBrowser,
+               docIdentity: nil
+           ) {
+            if uiDetectionCache.needsFreshDetectionOnFocus(for: uiKey),
+               !uiDetectionCache.isInFlight(for: uiKey) {
+                uiDetectionCache.preheat(
+                    contextKey: uiKey,
+                    pid: app.pid,
+                    isBrowser: isBrowser,
+                    focusedElement: element,
+                    settings: config.documentLanguage,
+                    availableSources: inputSourceManager.availableInputSources,
+                    delayMs: 0,
+                    force: true
+                )
+            }
+            if uiDetectionCache.isInFlight(for: uiKey) {
+                cachedUIDetection = await uiDetectionCache.awaitIfInFlight(for: uiKey, timeoutMs: 220)
+            } else {
+                cachedUIDetection = uiDetectionCache.cachedResult(for: uiKey)
+            }
+            guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier,
+                  (!isBrowser || self.currentBrowserURL == urlToUse) else {
+                return
+            }
+            isUIPending = uiDetectionCache.isInFlight(for: uiKey)
+        }
+
         let outcome = applyRule(
             bundleIdentifier: app.bundleIdentifier,
             urlString: urlToUse,
@@ -647,6 +757,8 @@ public final class SwitchCoordinator: ObservableObject {
             documentIdentity: docIdentity,
             detectedDocumentInputSourceID: cachedDetection?.resolvedInputSourceID,
             isDocumentDetectionPending: isPending,
+            detectedUIInputSourceID: cachedUIDetection?.resolvedInputSourceID,
+            isUIDetectionPending: isUIPending,
             reason: .inputFocus
         )
         let contextLabel = docIdentity.map { "\($0.displayName)" } ?? roleLabel
@@ -676,12 +788,14 @@ public final class SwitchCoordinator: ObservableObject {
             context: context,
             config: config,
             memory: contextMemory.lookupDictionary,
+            manualOverrides: contextMemory.manualOverrides,
             isPaused: isPaused
         )
-        if didChangeContext || activeContextKey != decision.contextKey {
-            contextMemory.enterContext(decision.contextKey)
+        let effectiveKey = (decision.origin == .ignored) ? "" : decision.contextKey
+        if didChangeContext || activeContextKey != effectiveKey {
+            contextMemory.enterContext(effectiveKey)
         }
-        activeContextKey = decision.contextKey
+        activeContextKey = effectiveKey
     }
 
     @discardableResult
@@ -692,6 +806,8 @@ public final class SwitchCoordinator: ObservableObject {
         documentIdentity: DocumentIdentity? = nil,
         detectedDocumentInputSourceID: String? = nil,
         isDocumentDetectionPending: Bool = false,
+        detectedUIInputSourceID: String? = nil,
+        isUIDetectionPending: Bool = false,
         reason: SwitchReason
     ) -> String {
         let context = SwitchContext(
@@ -700,15 +816,26 @@ public final class SwitchCoordinator: ObservableObject {
             isSupportedBrowser: isSupportedBrowser,
             documentIdentity: documentIdentity,
             detectedDocumentInputSourceID: detectedDocumentInputSourceID,
-            isDocumentDetectionPending: isDocumentDetectionPending
+            isDocumentDetectionPending: isDocumentDetectionPending,
+            detectedUIInputSourceID: detectedUIInputSourceID,
+            isUIDetectionPending: isUIDetectionPending
         )
 
         let decision = RuleResolver.resolve(
             context: context,
             config: config,
             memory: contextMemory.lookupDictionary,
+            manualOverrides: contextMemory.manualOverrides,
             isPaused: isPaused
         )
+
+        if decision.origin == .ignored {
+            if !activeContextKey.isEmpty {
+                contextMemory.enterContext("")
+            }
+            activeContextKey = ""
+            return "忽略（不干预）"
+        }
 
         if activeContextKey != decision.contextKey {
             contextMemory.enterContext(decision.contextKey)
@@ -716,10 +843,7 @@ public final class SwitchCoordinator: ObservableObject {
         activeContextKey = decision.contextKey
 
         guard let targetID = decision.targetInputSourceID else {
-            if !isDocumentDetectionPending, let currentID = inputSourceManager.currentInputSource?.id {
-                contextMemory.confirmInputInteraction(effectiveSourceID: currentID)
-                scheduleMemorySaveIfNeeded()
-            }
+            // Never write to contextMemory on focus alone; memory is only recorded on real typing or manual switch.
             if case .documentBilingualKeepCurrent = decision.origin {
                 return isDocumentDetectionPending ? "检测中（保持当前）" : "双语/保持当前"
             }
@@ -732,9 +856,105 @@ public final class SwitchCoordinator: ObservableObject {
             reason: reason,
             useIMEWorkaround: config.cjkWorkaroundEnabled
         )
-        contextMemory.confirmInputInteraction(effectiveSourceID: targetID)
-        scheduleMemorySaveIfNeeded()
+        // Focus-triggered switch does NOT confirm typing; memory will only lock when the user types or manually switches.
         return switched ? "已切换至 \(targetName)" : "已是 \(targetName)"
+    }
+
+    /// Returns the contextKey eligible for first-open UI text auto-detection, or `nil` when:
+    /// - paused, ignored, fixed/keepCurrent rule, document context, or user-confirmed memory already exists.
+    private func eligibleUIContentContextKey(
+        bundleID: String,
+        urlString: String?,
+        isBrowser: Bool,
+        docIdentity: DocumentIdentity?
+    ) -> String? {
+        guard !isPaused, docIdentity == nil else { return nil }
+        if isBrowser && config.browserRulesEnabled {
+            // Wait until the browser has an actual non-internal URL/host instead of running UI detection on bare browser app key
+            guard let urlString, !urlString.isEmpty, !Self.isInternalBrowserURL(urlString) else { return nil }
+        }
+
+        let probeContext = SwitchContext(
+            bundleIdentifier: bundleID,
+            urlString: isBrowser ? urlString : nil,
+            isSupportedBrowser: isBrowser,
+            documentIdentity: nil,
+            detectedDocumentInputSourceID: nil,
+            isDocumentDetectionPending: false,
+            detectedUIInputSourceID: nil,
+            isUIDetectionPending: false
+        )
+        let probeDecision = RuleResolver.resolve(
+            context: probeContext,
+            config: config,
+            memory: contextMemory.lookupDictionary,
+            manualOverrides: contextMemory.manualOverrides,
+            isPaused: isPaused
+        )
+
+        guard probeDecision.origin != .ignored,
+              probeDecision.origin != .paused,
+              probeDecision.targetInputSourceID == nil,
+              !probeDecision.contextKey.isEmpty,
+              contextMemory.inputSourceID(for: probeDecision.contextKey) == nil else {
+            return nil
+        }
+
+        // Only `.rememberLast` contexts qualify (exclude `.keepCurrent` fallback)
+        switch probeDecision.origin {
+        case .fallback:
+            guard case .rememberLast = config.fallbackStrategy else { return nil }
+        case .appRule, .urlRule:
+            break
+        default:
+            return nil
+        }
+
+        return probeDecision.contextKey
+    }
+
+    private static func isInternalBrowserURL(_ urlString: String) -> Bool {
+        let lower = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let internalPrefixes = [
+            "chrome://",
+            "edge://",
+            "brave://",
+            "vivaldi://",
+            "opera://",
+            "arc://",
+            "about:",
+            "safari-resource://",
+            "chrome-extension://"
+        ]
+        return internalPrefixes.contains { lower.hasPrefix($0) }
+    }
+
+    private func triggerUIContentPreheatIfNeeded(
+        bundleID: String,
+        pid: pid_t,
+        urlString: String?,
+        isBrowser: Bool,
+        docIdentity: DocumentIdentity?,
+        delayMs: Int,
+        retryOnInsufficientDelayMs: Int? = nil
+    ) {
+        guard let uiKey = eligibleUIContentContextKey(
+            bundleID: bundleID,
+            urlString: urlString,
+            isBrowser: isBrowser,
+            docIdentity: docIdentity
+        ) else {
+            return
+        }
+        uiDetectionCache.preheat(
+            contextKey: uiKey,
+            pid: pid,
+            isBrowser: isBrowser,
+            settings: config.documentLanguage,
+            availableSources: inputSourceManager.availableInputSources,
+            delayMs: delayMs,
+            retryOnInsufficientDelayMs: retryOnInsufficientDelayMs
+        )
     }
 
     private func isDocumentDetectionPending(for identity: DocumentIdentity?) -> Bool {
@@ -812,6 +1032,10 @@ public final class SwitchCoordinator: ObservableObject {
                     browserBundleID: browser.bundleIdentifier,
                     activeHosts: activeHosts
                 )
+                self.uiDetectionCache.pruneBrowserDomains(
+                    browserBundleID: browser.bundleIdentifier,
+                    activeHosts: activeHosts
+                )
             }
         }
     }
@@ -852,17 +1076,20 @@ public final class SwitchCoordinator: ObservableObject {
             ))
             config.appRules.sort { $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending }
         }
+        contextMemory.clearManualOverride(forKey: RuleResolver.appContextKey(bundleIdentifier: bundleID))
         persistAndResetIfActive(bundleID: bundleID)
     }
 
     public func removeAppRule(bundleID: String) {
         config.appRules.removeAll { $0.bundleIdentifier == bundleID }
+        contextMemory.clearManualOverride(forKey: RuleResolver.appContextKey(bundleIdentifier: bundleID))
         persistAndResetIfActive(bundleID: bundleID)
     }
 
     public func toggleAppRule(bundleID: String) {
         guard let index = config.appRules.firstIndex(where: { $0.bundleIdentifier == bundleID }) else { return }
         config.appRules[index].isEnabled.toggle()
+        contextMemory.clearManualOverride(forKey: RuleResolver.appContextKey(bundleIdentifier: bundleID))
         persistAndResetIfActive(bundleID: bundleID)
     }
 
@@ -879,6 +1106,7 @@ public final class SwitchCoordinator: ObservableObject {
         }) {
             config.urlRules[index].strategy = strategy
             config.urlRules[index].isEnabled = true
+            contextMemory.clearManualOverride(forKey: RuleResolver.urlContextKey(ruleID: config.urlRules[index].id))
         } else {
             config.urlRules.append(URLRule(
                 pattern: trimmed,
@@ -893,11 +1121,13 @@ public final class SwitchCoordinator: ObservableObject {
     public func updateURLRule(_ rule: URLRule) {
         guard let index = config.urlRules.firstIndex(where: { $0.id == rule.id }) else { return }
         config.urlRules[index] = rule
+        contextMemory.clearManualOverride(forKey: RuleResolver.urlContextKey(ruleID: rule.id))
         persistAndResetCurrentBrowser()
     }
 
     public func removeURLRule(id: UUID) {
         config.urlRules.removeAll { $0.id == id }
+        contextMemory.clearManualOverride(forKey: RuleResolver.urlContextKey(ruleID: id))
         persistAndResetCurrentBrowser()
     }
 
@@ -907,6 +1137,9 @@ public final class SwitchCoordinator: ObservableObject {
 
     public func clearSiteRule(domain: String) {
         let normalized = domain.lowercased()
+        for rule in config.urlRules where rule.matchMode == .domain && rule.pattern.lowercased() == normalized {
+            contextMemory.clearManualOverride(forKey: RuleResolver.urlContextKey(ruleID: rule.id))
+        }
         config.urlRules.removeAll { $0.matchMode == .domain && $0.pattern.lowercased() == normalized }
         persistAndResetCurrentBrowser()
     }
@@ -1022,6 +1255,7 @@ public final class SwitchCoordinator: ObservableObject {
         persist()
         if shouldInvalidate {
             documentDetectionCache.invalidateAll()
+            uiDetectionCache.invalidateAll()
             currentDocumentDetection = nil
         }
         updateActiveContextKey()
@@ -1134,6 +1368,7 @@ public final class SwitchCoordinator: ObservableObject {
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -1141,7 +1376,8 @@ public final class SwitchCoordinator: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            // Silently ignore when running unbundled via `swift run`
+            Self.logger.error("Failed to update launch at login (enabled=\(enabled)): \(error.localizedDescription, privacy: .public)")
+            launchAtLoginError = L10n.tr("general.launch_at_login_error")
         }
         refreshLaunchAtLoginStatus()
     }

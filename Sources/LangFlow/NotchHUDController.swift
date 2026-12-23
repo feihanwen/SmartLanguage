@@ -147,7 +147,6 @@ private enum NotchGeometryResolver {
         let screenSafetyMargin: CGFloat = 12
         let now = ProcessInfo.processInfo.systemUptime
 
-        // Always return immediately (0ms) on the main thread; refresh overlay cache asynchronously.
         if let cached = cachedOverlayAnchor, cached.screenFrame == frame {
             effectiveMinX = min(effectiveMinX, cached.minX)
             effectiveMaxX = max(effectiveMaxX, cached.maxX)
@@ -168,7 +167,6 @@ private enum NotchGeometryResolver {
             )
         }
 
-        // Clamp so third-party status windows can never crush usable wing space to zero
         let clamped = NotchAnchorClamper.clampOverlayExpansion(
             screenMinX: frame.minX,
             screenMaxX: frame.maxX,
@@ -250,7 +248,6 @@ private enum NotchGeometryResolver {
                         continue
                     }
 
-                    // Convert Quartz top-left rect into Cocoa bottom-left rect
                     let cocoaMinY = primaryHeight - quartzRect.maxY
                     let cocoaMaxY = primaryHeight - quartzRect.minY
                     let cocoaRect = CGRect(
@@ -260,7 +257,6 @@ private enum NotchGeometryResolver {
                         height: cocoaMaxY - cocoaMinY
                     )
 
-                    // Must live on this screen's top notch strip
                     guard cocoaRect.maxY >= frame.maxY - 6,
                           cocoaRect.minY <= frame.maxY,
                           cocoaRect.minY >= notchBottomCocoa - 260,
@@ -269,7 +265,6 @@ private enum NotchGeometryResolver {
                         continue
                     }
 
-                    // Only expand if the overlay actually touches or extends past the notch edge
                     if cocoaRect.minX < effectiveMaxX && cocoaRect.maxX > effectiveMinX {
                         effectiveMinX = min(effectiveMinX, cocoaRect.minX)
                         effectiveMaxX = max(effectiveMaxX, cocoaRect.maxX)
@@ -295,11 +290,29 @@ private enum NotchGeometryResolver {
 private final class NotchCanvasView: NSView {
     static let earRadius: CGFloat = 7.0
 
+    // Base silhouette & frosted glass
+    private let glassView = NSVisualEffectView()
+    private let glassBorderLayer = CAShapeLayer()
     private let backgroundLayer = CAShapeLayer()
+
+    // Subtle ambient bottom glow (masked inside silhouette)
+    private let ambientContainer = CALayer()
+    private let ambientMaskLayer = CAShapeLayer()
+    private let ambientGradientLayer = CAGradientLayer()
+
+    // Flowing Aurora contour stroke
+    private let auroraGradientLayer = CAGradientLayer()
+    private let auroraStrokeMask = CAShapeLayer()
+
+    // Bottom sweep glow
     private let sweepContainer = CALayer()
     private let sweepMaskLayer = CAShapeLayer()
     private let sweepGradientLayer = CAGradientLayer()
 
+    // Luminous accent bar (used by Dynamic Drop & Minimal Pulse)
+    private let accentBarLayer = CAGradientLayer()
+
+    // Content subviews
     private let leftIconView = NSImageView()
     private let leftBadgeLabel = NSTextField(labelWithString: "")
     private let leftBadgeBg = NSView()
@@ -309,6 +322,7 @@ private final class NotchCanvasView: NSView {
     private let rightNameLabel = NSTextField(labelWithString: "")
 
     private let pillIconView = NSImageView()
+    private let pillPrevLabel = NSTextField(labelWithString: "")
     private let pillBadgeLabel = NSTextField(labelWithString: "")
     private let pillBadgeBg = NSView()
     private let pillNameLabel = NSTextField(labelWithString: "")
@@ -318,17 +332,58 @@ private final class NotchCanvasView: NSView {
         wantsLayer = true
         layer?.masksToBounds = false
 
+        // Frosted glass backdrop (shown only in .frostedGlass style)
+        glassView.material = .hudWindow
+        glassView.blendingMode = .behindWindow
+        glassView.state = .active
+        glassView.wantsLayer = true
+        glassView.layer?.masksToBounds = true
+        glassView.isHidden = true
+        addSubview(glassView)
+
         backgroundLayer.fillColor = NSColor.black.cgColor
         backgroundLayer.strokeColor = NSColor.clear.cgColor
         backgroundLayer.lineWidth = 1.0
         layer?.addSublayer(backgroundLayer)
 
+        glassBorderLayer.fillColor = NSColor.clear.cgColor
+        glassBorderLayer.strokeColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        glassBorderLayer.lineWidth = 0.85
+        glassBorderLayer.isHidden = true
+        layer?.addSublayer(glassBorderLayer)
+
+        // Ambient bottom inner glow
+        ambientContainer.mask = ambientMaskLayer
+        ambientGradientLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        ambientGradientLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        ambientGradientLayer.opacity = 0.0
+        ambientContainer.addSublayer(ambientGradientLayer)
+        layer?.addSublayer(ambientContainer)
+
+        // Aurora flowing contour border
+        auroraStrokeMask.fillColor = NSColor.clear.cgColor
+        auroraStrokeMask.strokeColor = NSColor.white.cgColor
+        auroraStrokeMask.lineWidth = 2.2
+        auroraGradientLayer.mask = auroraStrokeMask
+        auroraGradientLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        auroraGradientLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        auroraGradientLayer.opacity = 0.0
+        layer?.addSublayer(auroraGradientLayer)
+
+        // Sweep glow
         sweepContainer.mask = sweepMaskLayer
         sweepGradientLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
         sweepGradientLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
         sweepGradientLayer.opacity = 0.0
         sweepContainer.addSublayer(sweepGradientLayer)
         layer?.addSublayer(sweepContainer)
+
+        // Luminous pill accent bar
+        accentBarLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        accentBarLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        accentBarLayer.cornerRadius = 1.5
+        accentBarLayer.isHidden = true
+        layer?.addSublayer(accentBarLayer)
 
         configureImageView(leftIconView)
         configureImageView(pillIconView)
@@ -340,10 +395,16 @@ private final class NotchCanvasView: NSView {
         configureNameLabel(rightNameLabel)
         configureNameLabel(pillNameLabel)
 
+        pillPrevLabel.textColor = NSColor.white.withAlphaComponent(0.48)
+        pillPrevLabel.alignment = .right
+        pillPrevLabel.lineBreakMode = .byClipping
+        pillPrevLabel.maximumNumberOfLines = 1
+        pillPrevLabel.isHidden = true
+
         let views: [NSView] = [
             leftIconView, leftBadgeBg,
             rightBadgeBg, rightNameLabel,
-            pillIconView, pillBadgeBg, pillNameLabel
+            pillIconView, pillPrevLabel, pillBadgeBg, pillNameLabel
         ]
         for v in views {
             v.wantsLayer = true
@@ -365,9 +426,9 @@ private final class NotchCanvasView: NSView {
     private func configureBadge(container: NSView, label: NSTextField) {
         container.wantsLayer = true
         container.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
-        container.layer?.cornerRadius = 4.5
+        container.layer?.cornerRadius = 5.0
         container.layer?.cornerCurve = .continuous
-        container.layer?.borderWidth = 0.6
+        container.layer?.borderWidth = 0.65
         container.layer?.borderColor = NSColor.clear.cgColor
         container.isHidden = true
 
@@ -379,7 +440,7 @@ private final class NotchCanvasView: NSView {
     }
 
     private func configureNameLabel(_ label: NSTextField) {
-        label.textColor = NSColor.white.withAlphaComponent(0.92)
+        label.textColor = NSColor.white.withAlphaComponent(0.93)
         label.alignment = .left
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
@@ -387,11 +448,15 @@ private final class NotchCanvasView: NSView {
     }
 
     func hideAllSubviews() {
+        glassView.isHidden = true
+        glassBorderLayer.isHidden = true
+        accentBarLayer.isHidden = true
         leftIconView.isHidden = true
         leftBadgeBg.isHidden = true
         rightBadgeBg.isHidden = true
         rightNameLabel.isHidden = true
         pillIconView.isHidden = true
+        pillPrevLabel.isHidden = true
         pillBadgeBg.isHidden = true
         pillNameLabel.isHidden = true
     }
@@ -399,15 +464,17 @@ private final class NotchCanvasView: NSView {
     func clearTransientAnimations() {
         layer?.removeAllAnimations()
         backgroundLayer.removeAllAnimations()
+        auroraGradientLayer.removeAllAnimations()
+        auroraGradientLayer.opacity = 0.0
+        ambientGradientLayer.removeAllAnimations()
         sweepGradientLayer.removeAllAnimations()
         sweepGradientLayer.opacity = 0.0
+        accentBarLayer.removeAllAnimations()
         for v in subviews {
             v.layer?.removeAllAnimations()
         }
     }
 
-    /// Resets transient animations and transform before resizing the hosting panel/view.
-    /// Never mutates layer-backed NSView rootLayer anchorPoint/position to avoid AppKit coordinate drift.
     func prepareForFrameResize() {
         guard let rootLayer = layer else { return }
         CATransaction.begin()
@@ -421,19 +488,24 @@ private final class NotchCanvasView: NSView {
     func layoutPersistentDocked(
         panelSize: NSSize,
         hasHardwareNotch: Bool,
+        style: NotchHUDStyle,
         dockSide: NotchDisplaySide,
         wingWidth: CGFloat,
         anchorRangeInPanel: ClosedRange<CGFloat>,
         descriptor: InputSourceDescriptor,
-        accentColor: NSColor
+        accentColor: NSColor,
+        secondaryColor: NSColor
     ) {
         hideAllSubviews()
 
         let h = panelSize.height
         let w = panelSize.width
-        let ear: CGFloat = hasHardwareNotch ? Self.earRadius : 0
+        let isFrosted = (style == .frostedGlass)
+        let useNotchShape = hasHardwareNotch && !isFrosted
+        let ear: CGFloat = useNotchShape ? Self.earRadius : 0
+
         let path: CGPath
-        if hasHardwareNotch {
+        if useNotchShape {
             let bottomRadius: CGFloat = min(9.5, h * 0.34)
             path = Self.flushNotchPathWithEars(
                 width: w,
@@ -453,33 +525,59 @@ private final class NotchCanvasView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
-        backgroundLayer.path = path
-        backgroundLayer.strokeColor = hasHardwareNotch ? NSColor.clear.cgColor : accentColor.withAlphaComponent(0.38).cgColor
-        backgroundLayer.lineWidth = hasHardwareNotch ? 1.0 : 0.8
+        if isFrosted {
+            glassView.frame = CGRect(origin: .zero, size: panelSize)
+            glassView.layer?.cornerRadius = h / 2
+            glassView.layer?.cornerCurve = .continuous
+            glassView.isHidden = false
+            backgroundLayer.fillColor = NSColor.black.withAlphaComponent(0.32).cgColor
+            backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
+            backgroundLayer.path = path
+            backgroundLayer.strokeColor = NSColor.clear.cgColor
+            glassBorderLayer.frame = CGRect(origin: .zero, size: panelSize)
+            glassBorderLayer.path = path
+            glassBorderLayer.strokeColor = accentColor.withAlphaComponent(0.42).cgColor
+            glassBorderLayer.isHidden = false
+        } else {
+            backgroundLayer.fillColor = NSColor.black.cgColor
+            backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
+            backgroundLayer.path = path
+            backgroundLayer.strokeColor = useNotchShape ? NSColor.clear.cgColor : accentColor.withAlphaComponent(0.38).cgColor
+            backgroundLayer.lineWidth = useNotchShape ? 1.0 : 0.8
+        }
+
+        ambientContainer.frame = CGRect(origin: .zero, size: panelSize)
+        ambientMaskLayer.frame = CGRect(origin: .zero, size: panelSize)
+        ambientMaskLayer.path = path
+        ambientGradientLayer.frame = CGRect(origin: .zero, size: panelSize)
+        ambientGradientLayer.colors = [
+            accentColor.withAlphaComponent(style == .auroraGlow ? 0.24 : 0.14).cgColor,
+            NSColor.clear.cgColor
+        ]
+        ambientGradientLayer.opacity = isFrosted ? 0.0 : 1.0
 
         sweepContainer.frame = CGRect(origin: .zero, size: panelSize)
         sweepMaskLayer.frame = CGRect(origin: .zero, size: panelSize)
         sweepMaskLayer.path = path
         sweepGradientLayer.opacity = 0.0
+        auroraGradientLayer.opacity = 0.0
         CATransaction.commit()
 
-        let badgeFont = NSFont.systemFont(ofSize: hasHardwareNotch ? 10.0 : 9.5, weight: .bold)
-        let badgeHeight: CGFloat = hasHardwareNotch ? 16 : 15
+        let badgeFont = NSFont.systemFont(ofSize: useNotchShape ? 10.0 : 9.5, weight: .bold)
+        let badgeHeight: CGFloat = useNotchShape ? 16 : 15
         let badgeText = descriptor.shortBadge
         let badgeTextWidth = ceil((badgeText as NSString).size(withAttributes: [.font: badgeFont]).width)
-        let badgeWidth = max(hasHardwareNotch ? 20 : 19, badgeTextWidth + 8)
+        let badgeWidth = max(useNotchShape ? 20 : 19, badgeTextWidth + 8)
 
         let badgeFill = accentColor.withAlphaComponent(0.24).cgColor
         let badgeBorder = accentColor.withAlphaComponent(0.50).cgColor
 
-        if !hasHardwareNotch {
+        if !useNotchShape {
             pillBadgeBg.layer?.backgroundColor = badgeFill
             pillBadgeBg.layer?.borderColor = badgeBorder
             let dotSize: CGFloat = 5.5
             let totalW = dotSize + 5 + badgeWidth
             let startX = max(7, (w - totalW) / 2)
-            // Reuse pillIconView as a crisp colored dot via SF symbol
             let dotConfig = NSImage.SymbolConfiguration(pointSize: dotSize, weight: .bold)
             pillIconView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
                 .withSymbolConfiguration(dotConfig)
@@ -493,6 +591,43 @@ private final class NotchCanvasView: NSView {
                 font: badgeFont,
                 frame: CGRect(x: startX + dotSize + 5, y: (h - badgeHeight) / 2, width: badgeWidth, height: badgeHeight)
             )
+            return
+        }
+
+        if style == .minimalPulse {
+            let barW: CGFloat = max(14, badgeWidth - 2)
+            let startX: CGFloat
+            if dockSide == .left {
+                startX = ear + max(4, (wingWidth - badgeWidth) / 2)
+                leftBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                leftBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: leftBadgeBg,
+                    label: leftBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: startX, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+            } else {
+                let rightOriginX = anchorRangeInPanel.upperBound
+                startX = rightOriginX + max(4, (wingWidth - badgeWidth) / 2)
+                rightBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                rightBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: rightBadgeBg,
+                    label: rightBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: startX, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+            accentBarLayer.frame = CGRect(x: startX + (badgeWidth - barW) / 2, y: 3.0, width: barW, height: 2.5)
+            accentBarLayer.cornerRadius = 1.25
+            accentBarLayer.isHidden = false
+            CATransaction.commit()
             return
         }
 
@@ -525,21 +660,31 @@ private final class NotchCanvasView: NSView {
     func layoutNotch(
         panelSize: NSSize,
         hasHardwareNotch: Bool,
+        hardwareNotchHeight: CGFloat,
         anchorRangeInPanel: ClosedRange<CGFloat>,
         leftWingWidth: CGFloat,
         rightWingWidth: CGFloat,
         descriptor: InputSourceDescriptor,
+        previousBadge: String?,
         settings: NotchHUDSettings,
-        accentColor: NSColor
+        accentColor: NSColor,
+        secondaryColor: NSColor
     ) {
         hideAllSubviews()
 
+        let style = settings.style
         let h = panelSize.height
         let w = panelSize.width
-        let ear: CGFloat = hasHardwareNotch ? Self.earRadius : 0
+        let isFrosted = (style == .frostedGlass)
+        let isDynamicDrop = (style == .dynamicDrop)
+        let isMinimalPulse = (style == .minimalPulse)
+        let isAurora = (style == .auroraGlow)
+        let useNotchShape = hasHardwareNotch && !isFrosted
+        let ear: CGFloat = useNotchShape ? Self.earRadius : 0
+
         let path: CGPath
-        if hasHardwareNotch {
-            let bottomRadius: CGFloat = min(10.5, h * 0.35)
+        if useNotchShape {
+            let bottomRadius: CGFloat = isDynamicDrop ? min(16.0, h * 0.34) : min(10.5, h * 0.35)
             path = Self.flushNotchPathWithEars(
                 width: w,
                 height: h,
@@ -558,10 +703,65 @@ private final class NotchCanvasView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
-        backgroundLayer.path = path
-        backgroundLayer.strokeColor = NSColor.clear.cgColor
-        backgroundLayer.lineWidth = 1.0
+
+        if isFrosted {
+            glassView.frame = CGRect(origin: .zero, size: panelSize)
+            glassView.layer?.cornerRadius = h / 2
+            glassView.layer?.cornerCurve = .continuous
+            glassView.isHidden = false
+            backgroundLayer.fillColor = NSColor.black.withAlphaComponent(0.28).cgColor
+            backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
+            backgroundLayer.path = path
+            backgroundLayer.strokeColor = NSColor.clear.cgColor
+            backgroundLayer.shadowOpacity = 0.0
+
+            glassBorderLayer.frame = CGRect(origin: .zero, size: panelSize)
+            glassBorderLayer.path = path
+            glassBorderLayer.strokeColor = accentColor.withAlphaComponent(0.45).cgColor
+            glassBorderLayer.lineWidth = 0.9
+            glassBorderLayer.isHidden = false
+        } else {
+            backgroundLayer.fillColor = NSColor.black.cgColor
+            backgroundLayer.frame = CGRect(origin: .zero, size: panelSize)
+            backgroundLayer.path = path
+            backgroundLayer.strokeColor = NSColor.clear.cgColor
+            backgroundLayer.lineWidth = 1.0
+            if isAurora {
+                backgroundLayer.shadowColor = accentColor.cgColor
+                backgroundLayer.shadowRadius = 7.0
+                backgroundLayer.shadowOpacity = 0.45
+                backgroundLayer.shadowOffset = CGSize(width: 0, height: -1)
+            } else {
+                backgroundLayer.shadowOpacity = 0.0
+            }
+        }
+
+        // Subtle ambient gradient inside silhouette (gives depth to Classic Wings, Aurora, Dynamic Drop)
+        ambientContainer.frame = CGRect(origin: .zero, size: panelSize)
+        ambientMaskLayer.frame = CGRect(origin: .zero, size: panelSize)
+        ambientMaskLayer.path = path
+        ambientGradientLayer.frame = CGRect(origin: .zero, size: panelSize)
+        let ambientAlpha: CGFloat = isAurora ? 0.28 : (isDynamicDrop ? 0.20 : (isMinimalPulse ? 0.14 : 0.16))
+        ambientGradientLayer.colors = [
+            accentColor.withAlphaComponent(ambientAlpha).cgColor,
+            secondaryColor.withAlphaComponent(ambientAlpha * 0.35).cgColor,
+            NSColor.clear.cgColor
+        ]
+        ambientGradientLayer.locations = [0.0, 0.38, 0.85]
+        ambientGradientLayer.opacity = isFrosted ? 0.0 : 1.0
+
+        // Aurora contour setup
+        auroraGradientLayer.frame = CGRect(origin: .zero, size: panelSize)
+        auroraStrokeMask.frame = CGRect(origin: .zero, size: panelSize)
+        auroraStrokeMask.path = path
+        auroraStrokeMask.lineWidth = isAurora ? 2.4 : 1.6
+        auroraGradientLayer.colors = [
+            accentColor.cgColor,
+            secondaryColor.cgColor,
+            NSColor.white.withAlphaComponent(0.85).cgColor,
+            accentColor.cgColor
+        ]
+        auroraGradientLayer.opacity = 0.0
 
         sweepContainer.frame = CGRect(origin: .zero, size: panelSize)
         sweepMaskLayer.frame = CGRect(origin: .zero, size: panelSize)
@@ -571,8 +771,8 @@ private final class NotchCanvasView: NSView {
 
         // Apply per-language semantic accent color
         let iconTint = accentColor.withAlphaComponent(0.95)
-        let badgeFill = accentColor.withAlphaComponent(0.24).cgColor
-        let badgeBorder = accentColor.withAlphaComponent(0.50).cgColor
+        let badgeFill = accentColor.withAlphaComponent(isFrosted ? 0.30 : 0.24).cgColor
+        let badgeBorder = accentColor.withAlphaComponent(isAurora ? 0.72 : 0.52).cgColor
 
         leftIconView.contentTintColor = iconTint
         pillIconView.contentTintColor = iconTint
@@ -599,9 +799,189 @@ private final class NotchCanvasView: NSView {
         let badgeWidth = max(isCompact ? 20 : 22, badgeTextWidth + (isCompact ? 8 : 10))
         let nameText = Self.shortDisplayName(from: descriptor.localizedName)
 
-        if !hasHardwareNotch {
-            // Centered floating pill layout on non-notched display
-            var cursorX: CGFloat = 10
+        // Style 3: Dynamic Drop (expanded vertical Dynamic Island card below the hardware notch)
+        if isDynamicDrop {
+            let contentBandHeight: CGFloat = hasHardwareNotch ? max(22, h - hardwareNotchHeight + 4) : h
+            let contentCenterY: CGFloat = hasHardwareNotch ? (contentBandHeight / 2 + 2) : (h / 2 + 1)
+
+            let dropBadgeFont = NSFont.systemFont(ofSize: isCompact ? 10.5 : 11.5, weight: .bold)
+            let dropNameFont = NSFont.systemFont(ofSize: isCompact ? 11.0 : 12.0, weight: .semibold)
+            let dropBadgeH: CGFloat = isCompact ? 17 : 19
+            let dropBadgeTextW = ceil((badgeText as NSString).size(withAttributes: [.font: dropBadgeFont]).width)
+            let dropBadgeW = max(24, dropBadgeTextW + 10)
+            let iconSize: CGFloat = isCompact ? 12 : 14
+
+            let showPrevTransition = !isCompact, prevText = (previousBadge != nil && previousBadge != badgeText) ? "\(previousBadge!) →" : nil
+            let prevFont = NSFont.systemFont(ofSize: 10.0, weight: .medium)
+            let prevW: CGFloat = (showPrevTransition && prevText != nil)
+                ? ceil(((prevText!) as NSString).size(withAttributes: [.font: prevFont]).width) + 2
+                : 0
+            let nameW: CGFloat = isCompact ? 0 : min(100, ceil((nameText as NSString).size(withAttributes: [.font: dropNameFont]).width) + 2)
+
+            var totalContentW = iconSize + 6 + dropBadgeW
+            if prevW > 0 { totalContentW += prevW + 5 }
+            if nameW > 0 { totalContentW += 7 + nameW }
+
+            var cursorX = max(ear + 10, (w - totalContentW) / 2)
+            pillIconView.image = symbolImage
+            pillIconView.frame = CGRect(x: cursorX, y: contentCenterY - iconSize / 2, width: iconSize, height: iconSize)
+            pillIconView.isHidden = false
+            cursorX += iconSize + 6
+
+            if prevW > 0, let prevText {
+                let prevH = ceil(prevFont.ascender - prevFont.descender + 1)
+                pillPrevLabel.font = prevFont
+                pillPrevLabel.stringValue = prevText
+                pillPrevLabel.frame = CGRect(x: cursorX, y: contentCenterY - prevH / 2, width: prevW, height: prevH)
+                pillPrevLabel.isHidden = false
+                cursorX += prevW + 5
+            }
+
+            layoutBadge(
+                container: pillBadgeBg,
+                label: pillBadgeLabel,
+                text: badgeText,
+                font: dropBadgeFont,
+                frame: CGRect(x: cursorX, y: contentCenterY - dropBadgeH / 2, width: dropBadgeW, height: dropBadgeH)
+            )
+            cursorX += dropBadgeW
+
+            if nameW > 0 {
+                cursorX += 7
+                let nameH = ceil(dropNameFont.ascender - dropNameFont.descender + 1)
+                let avail = max(0, w - ear - 10 - cursorX)
+                pillNameLabel.font = dropNameFont
+                pillNameLabel.stringValue = nameText
+                pillNameLabel.frame = CGRect(x: cursorX, y: contentCenterY - nameH / 2, width: min(nameW, avail), height: nameH)
+                pillNameLabel.isHidden = false
+            }
+
+            // Centered dual-tone luminous indicator bar at bottom
+            let barW: CGFloat = min(44, max(24, w * 0.20))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+            accentBarLayer.frame = CGRect(x: (w - barW) / 2, y: 2.5, width: barW, height: 2.5)
+            accentBarLayer.cornerRadius = 1.25
+            accentBarLayer.isHidden = false
+            CATransaction.commit()
+            return
+        }
+
+        // Style 4: Minimal Pulse (ultra-clean badge + luminous breathing light bar, zero text clutter)
+        if isMinimalPulse {
+            if !useNotchShape {
+                let barW: CGFloat = 18
+                let dotSize: CGFloat = 6.0
+                let totalW = dotSize + 6 + badgeWidth
+                let startX = max(8, (w - totalW) / 2)
+                let dotConfig = NSImage.SymbolConfiguration(pointSize: dotSize, weight: .bold)
+                pillIconView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(dotConfig)
+                pillIconView.contentTintColor = accentColor
+                pillIconView.frame = CGRect(x: startX, y: (h - dotSize) / 2 + 1.5, width: dotSize + 1, height: dotSize + 1)
+                pillIconView.isHidden = false
+
+                pillBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                pillBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: pillBadgeBg,
+                    label: pillBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: startX + dotSize + 6, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+                accentBarLayer.frame = CGRect(x: (w - barW) / 2, y: 2.5, width: barW, height: 2.5)
+                accentBarLayer.cornerRadius = 1.25
+                accentBarLayer.isHidden = false
+                CATransaction.commit()
+                return
+            }
+
+            let effectiveSide = resolvedEffectiveSide(requested: settings.side, leftWingWidth: leftWingWidth, rightWingWidth: rightWingWidth)
+            let leftInnerOrigin = ear
+            if effectiveSide == .both {
+                let dotSize: CGFloat = 7.0
+                let dotConfig = NSImage.SymbolConfiguration(pointSize: dotSize, weight: .bold)
+                leftIconView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(dotConfig)
+                leftIconView.contentTintColor = accentColor
+                leftIconView.frame = CGRect(
+                    x: leftInnerOrigin + (leftWingWidth - dotSize) / 2,
+                    y: (h - dotSize) / 2,
+                    width: dotSize + 1,
+                    height: dotSize + 1
+                )
+                leftIconView.isHidden = false
+
+                let rightOriginX = anchorRangeInPanel.upperBound
+                let badgeX = rightOriginX + max(4, (rightWingWidth - badgeWidth) / 2)
+                rightBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                rightBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: rightBadgeBg,
+                    label: rightBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: badgeX, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+                let barW = max(14, badgeWidth - 2)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+                accentBarLayer.frame = CGRect(x: badgeX + (badgeWidth - barW) / 2, y: 3.0, width: barW, height: 2.5)
+                accentBarLayer.cornerRadius = 1.25
+                accentBarLayer.isHidden = false
+                CATransaction.commit()
+            } else if effectiveSide == .left {
+                let badgeX = leftInnerOrigin + max(4, (leftWingWidth - badgeWidth) / 2)
+                leftBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                leftBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: leftBadgeBg,
+                    label: leftBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: badgeX, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+                let barW = max(14, badgeWidth - 2)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+                accentBarLayer.frame = CGRect(x: badgeX + (badgeWidth - barW) / 2, y: 3.0, width: barW, height: 2.5)
+                accentBarLayer.cornerRadius = 1.25
+                accentBarLayer.isHidden = false
+                CATransaction.commit()
+            } else {
+                let rightOriginX = anchorRangeInPanel.upperBound
+                let badgeX = rightOriginX + max(4, (rightWingWidth - badgeWidth) / 2)
+                rightBadgeBg.layer?.backgroundColor = NSColor.clear.cgColor
+                rightBadgeBg.layer?.borderColor = NSColor.clear.cgColor
+                layoutBadge(
+                    container: rightBadgeBg,
+                    label: rightBadgeLabel,
+                    text: badgeText,
+                    font: badgeFont,
+                    frame: CGRect(x: badgeX, y: (h - badgeHeight) / 2 + 1.5, width: badgeWidth, height: badgeHeight)
+                )
+                let barW = max(14, badgeWidth - 2)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                accentBarLayer.colors = [accentColor.cgColor, secondaryColor.cgColor]
+                accentBarLayer.frame = CGRect(x: badgeX + (badgeWidth - barW) / 2, y: 3.0, width: barW, height: 2.5)
+                accentBarLayer.cornerRadius = 1.25
+                accentBarLayer.isHidden = false
+                CATransaction.commit()
+            }
+            return
+        }
+
+        // Style 5 (.frostedGlass) or non-notched pill fallback for Classic Wings / Aurora Glow
+        if !useNotchShape {
+            var cursorX: CGFloat = 11
             let iconSize: CGFloat = isCompact ? 12 : 14
             pillIconView.image = symbolImage
             pillIconView.frame = CGRect(x: cursorX, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
@@ -619,7 +999,7 @@ private final class NotchCanvasView: NSView {
 
             if !isCompact {
                 cursorX += 6
-                let nameAvail = max(0, w - cursorX - 10)
+                let nameAvail = max(0, w - cursorX - 11)
                 pillNameLabel.font = nameFont
                 pillNameLabel.stringValue = nameText
                 let nameHeight: CGFloat = ceil(nameFont.ascender - nameFont.descender + 1)
@@ -629,7 +1009,7 @@ private final class NotchCanvasView: NSView {
             return
         }
 
-        // Hardware notch flush wings layout (shifted inward past concave ear)
+        // Style 1 (.classicWings) & Style 2 (.auroraGlow) — Hardware notch flush wings layout
         let effectiveSide = resolvedEffectiveSide(requested: settings.side, leftWingWidth: leftWingWidth, rightWingWidth: rightWingWidth)
         let leftInnerOrigin = ear
 
@@ -747,11 +1127,21 @@ private final class NotchCanvasView: NSView {
         }
     }
 
-    func playEntranceAnimation(hasHardwareNotch: Bool, isAlreadyVisible: Bool, accentColor: NSColor, glowEffect: NotchGlowEffect) {
+    func playEntranceAnimation(
+        hasHardwareNotch: Bool,
+        style: NotchHUDStyle,
+        isAlreadyVisible: Bool,
+        accentColor: NSColor,
+        secondaryColor: NSColor,
+        glowEffect: NotchGlowEffect
+    ) {
         guard let rootLayer = layer else { return }
 
-        // Pivot scale around top-center on hardware notch so it expands flush from the bezel
-        let pivot = hasHardwareNotch
+        let isFrosted = (style == .frostedGlass)
+        let isDynamicDrop = (style == .dynamicDrop)
+        let useTopPivot = hasHardwareNotch && !isFrosted
+
+        let pivot = useTopPivot
             ? CGPoint(x: bounds.midX, y: bounds.maxY)
             : CGPoint(x: bounds.midX, y: bounds.midY)
 
@@ -760,11 +1150,25 @@ private final class NotchCanvasView: NSView {
 
         if !isAlreadyVisible {
             let scaleAnim = CASpringAnimation(keyPath: "transform")
-            scaleAnim.fromValue = scaleTransform(sx: 0.84, sy: 0.90, around: pivot)
+            if isFrosted {
+                var fromT = scaleTransform(sx: 0.90, sy: 0.90, around: pivot)
+                fromT = CATransform3DTranslate(fromT, 0, 8, 0)
+                scaleAnim.fromValue = fromT
+                scaleAnim.damping = 18.0
+                scaleAnim.stiffness = 320.0
+                scaleAnim.mass = 0.85
+            } else if isDynamicDrop {
+                scaleAnim.fromValue = scaleTransform(sx: 0.88, sy: 0.68, around: pivot)
+                scaleAnim.damping = 16.0
+                scaleAnim.stiffness = 300.0
+                scaleAnim.mass = 0.88
+            } else {
+                scaleAnim.fromValue = scaleTransform(sx: 0.84, sy: 0.92, around: pivot)
+                scaleAnim.damping = 17.5
+                scaleAnim.stiffness = 340.0
+                scaleAnim.mass = 0.85
+            }
             scaleAnim.toValue = CATransform3DIdentity
-            scaleAnim.damping = 17.5
-            scaleAnim.stiffness = 340.0
-            scaleAnim.mass = 0.85
             scaleAnim.duration = scaleAnim.settlingDuration
 
             let fadeAnim = CABasicAnimation(keyPath: "opacity")
@@ -782,7 +1186,6 @@ private final class NotchCanvasView: NSView {
             rootLayer.add(scaleAnim, forKey: "notchEnterTransform")
             rootLayer.add(fadeAnim, forKey: "notchEnterOpacity")
         } else {
-            // Subtle pop when rapidly switching languages while already visible or interrupting an exit animation
             let currentOpacity = rootLayer.presentation()?.opacity ?? rootLayer.opacity
 
             let pop = CASpringAnimation(keyPath: "transform")
@@ -811,28 +1214,60 @@ private final class NotchCanvasView: NSView {
             }
         }
 
-        // Subtle wing content slide-in
-        animateSlideIn(view: leftIconView, offsetX: hasHardwareNotch ? 6 : 0)
-        animateSlideIn(view: leftBadgeBg, offsetX: hasHardwareNotch ? 6 : 0)
-        animateSlideIn(view: rightBadgeBg, offsetX: hasHardwareNotch ? -6 : 0)
-        animateSlideIn(view: rightNameLabel, offsetX: hasHardwareNotch ? -6 : 0)
-        animateSlideIn(view: pillIconView, offsetX: 0)
-        animateSlideIn(view: pillBadgeBg, offsetX: 0)
-        animateSlideIn(view: pillNameLabel, offsetX: 0)
+        // Slot-roll transition on badges when switching rapidly while already visible; slide-in on initial open
+        if isAlreadyVisible {
+            animateSlotRoll(view: leftBadgeBg)
+            animateSlotRoll(view: rightBadgeBg)
+            animateSlotRoll(view: pillBadgeBg)
+            animateSlideIn(view: rightNameLabel, offsetX: -4)
+            animateSlideIn(view: pillNameLabel, offsetX: -4)
+            animateSlideIn(view: pillPrevLabel, offsetX: 4)
+        } else {
+            let wingOffset: CGFloat = useTopPivot ? 6 : 0
+            animateSlideIn(view: leftIconView, offsetX: wingOffset)
+            animateSlideIn(view: leftBadgeBg, offsetX: wingOffset)
+            animateSlideIn(view: rightBadgeBg, offsetX: -wingOffset)
+            animateSlideIn(view: rightNameLabel, offsetX: -wingOffset)
+            animateSlideIn(view: pillIconView, offsetX: 0)
+            animateSlideIn(view: pillPrevLabel, offsetX: 0)
+            animateSlideIn(view: pillBadgeBg, offsetX: 0)
+            animateSlideIn(view: pillNameLabel, offsetX: 0)
+        }
 
-        playGlowEffect(glowEffect, accentColor: accentColor)
+        // Style-specific signature effects
+        if style == .auroraGlow {
+            playAuroraFlowAnimation()
+        } else if style == .minimalPulse || style == .dynamicDrop {
+            playAccentBarPulse()
+        }
+
+        if style != .auroraGlow {
+            playGlowEffect(glowEffect, accentColor: accentColor, secondaryColor: secondaryColor)
+        }
     }
 
-    func playExitAnimation(hasHardwareNotch: Bool, completion: @escaping @Sendable () -> Void) {
+    func playExitAnimation(hasHardwareNotch: Bool, style: NotchHUDStyle, completion: @escaping @Sendable () -> Void) {
         guard let rootLayer = layer else {
             completion()
             return
         }
 
-        let pivot = hasHardwareNotch
+        let isFrosted = (style == .frostedGlass)
+        let useTopPivot = hasHardwareNotch && !isFrosted
+        let pivot = useTopPivot
             ? CGPoint(x: bounds.midX, y: bounds.maxY)
             : CGPoint(x: bounds.midX, y: bounds.midY)
-        let targetTransform = scaleTransform(sx: 0.88, sy: 0.92, around: pivot)
+
+        let targetTransform: CATransform3D
+        if isFrosted {
+            var t = scaleTransform(sx: 0.92, sy: 0.92, around: pivot)
+            t = CATransform3DTranslate(t, 0, 6, 0)
+            targetTransform = t
+        } else if style == .dynamicDrop {
+            targetTransform = scaleTransform(sx: 0.90, sy: 0.72, around: pivot)
+        } else {
+            targetTransform = scaleTransform(sx: 0.88, sy: 0.92, around: pivot)
+        }
 
         CATransaction.begin()
         CATransaction.setCompletionBlock(completion)
@@ -855,6 +1290,27 @@ private final class NotchCanvasView: NSView {
         rootLayer.add(scaleOut, forKey: "notchExitTransform")
         rootLayer.add(fadeOut, forKey: "notchExitOpacity")
         CATransaction.commit()
+    }
+
+    private func animateSlotRoll(view: NSView) {
+        guard !view.isHidden, let l = view.layer else { return }
+        l.removeAnimation(forKey: "wingSlide")
+        let slideY = CASpringAnimation(keyPath: "transform.translation.y")
+        slideY.fromValue = -7.0
+        slideY.toValue = 0.0
+        slideY.damping = 16.0
+        slideY.stiffness = 380.0
+        slideY.mass = 0.7
+        slideY.duration = slideY.settlingDuration
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.0
+        opacity.toValue = 1.0
+        opacity.duration = 0.13
+        opacity.timingFunction = CAMediaTimingFunction(name: .easeOut)
+
+        l.add(slideY, forKey: "slotRollY")
+        l.add(opacity, forKey: "wingSlide")
     }
 
     private func animateSlideIn(view: NSView, offsetX: CGFloat) {
@@ -881,7 +1337,53 @@ private final class NotchCanvasView: NSView {
         }
     }
 
-    private func playGlowEffect(_ effect: NotchGlowEffect, accentColor: NSColor) {
+    private func playAuroraFlowAnimation() {
+        auroraGradientLayer.removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        auroraGradientLayer.opacity = 1.0
+        CATransaction.commit()
+
+        let startAnim = CABasicAnimation(keyPath: "startPoint")
+        startAnim.fromValue = CGPoint(x: -0.6, y: 0.0)
+        startAnim.toValue = CGPoint(x: 0.8, y: 1.0)
+        startAnim.duration = 0.82
+        startAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        let endAnim = CABasicAnimation(keyPath: "endPoint")
+        endAnim.fromValue = CGPoint(x: 0.2, y: 1.0)
+        endAnim.toValue = CGPoint(x: 1.6, y: 0.0)
+        endAnim.duration = 0.82
+        endAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        let opacityAnim = CAKeyframeAnimation(keyPath: "opacity")
+        opacityAnim.values = [0.0, 0.95, 0.72, 0.28]
+        opacityAnim.keyTimes = [0.0, 0.20, 0.65, 1.0]
+        opacityAnim.duration = 0.85
+
+        let group = CAAnimationGroup()
+        group.animations = [startAnim, endAnim, opacityAnim]
+        group.duration = 0.85
+        auroraGradientLayer.add(group, forKey: "auroraFlow")
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        auroraGradientLayer.opacity = 0.28
+        CATransaction.commit()
+    }
+
+    private func playAccentBarPulse() {
+        guard !accentBarLayer.isHidden else { return }
+        accentBarLayer.removeAllAnimations()
+        let pulse = CAKeyframeAnimation(keyPath: "opacity")
+        pulse.values = [0.35, 1.0, 0.78]
+        pulse.keyTimes = [0.0, 0.30, 1.0]
+        pulse.duration = 0.55
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        accentBarLayer.add(pulse, forKey: "accentBarPulse")
+    }
+
+    private func playGlowEffect(_ effect: NotchGlowEffect, accentColor: NSColor, secondaryColor: NSColor) {
         backgroundLayer.removeAnimation(forKey: "borderFlashColor")
         sweepGradientLayer.removeAllAnimations()
 
@@ -911,14 +1413,15 @@ private final class NotchCanvasView: NSView {
 
         if effect == .bottomSweep || effect == .both {
             let w = bounds.width
-            let lineWidth = max(60, w * 0.45)
-            let lineHeight: CGFloat = 2.0
+            let lineWidth = max(64, w * 0.48)
+            let lineHeight: CGFloat = 2.2
 
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             sweepGradientLayer.colors = [
                 accentColor.withAlphaComponent(0.0).cgColor,
-                accentColor.withAlphaComponent(0.95).cgColor,
+                secondaryColor.withAlphaComponent(0.90).cgColor,
+                accentColor.withAlphaComponent(1.0).cgColor,
                 accentColor.withAlphaComponent(0.0).cgColor
             ]
             sweepGradientLayer.frame = CGRect(x: -lineWidth, y: 0, width: lineWidth, height: lineHeight)
@@ -928,17 +1431,17 @@ private final class NotchCanvasView: NSView {
             let moveAnim = CABasicAnimation(keyPath: "position.x")
             moveAnim.fromValue = -lineWidth / 2
             moveAnim.toValue = w + lineWidth / 2
-            moveAnim.duration = 0.42
+            moveAnim.duration = 0.44
             moveAnim.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.9, 0.35, 1.0)
 
             let fadeAnim = CAKeyframeAnimation(keyPath: "opacity")
             fadeAnim.values = [0.0, 1.0, 1.0, 0.0]
             fadeAnim.keyTimes = [0.0, 0.15, 0.72, 1.0]
-            fadeAnim.duration = 0.42
+            fadeAnim.duration = 0.44
 
             let group = CAAnimationGroup()
             group.animations = [moveAnim, fadeAnim]
-            group.duration = 0.42
+            group.duration = 0.44
             group.isRemovedOnCompletion = true
             sweepGradientLayer.add(group, forKey: "bottomSweepAnim")
 
@@ -991,8 +1494,6 @@ private final class NotchCanvasView: NSView {
         return trimmed
     }
 
-    /// Flush bezel shape with Dynamic-Island-style concave top ears curving into the screen top edge.
-    /// Coordinate space is AppKit bottom-left: y = 0 is bottom edge, y = h is top screen edge.
     private static func flushNotchPathWithEars(
         width w: CGFloat,
         height h: CGFloat,
@@ -1004,23 +1505,14 @@ private final class NotchCanvasView: NSView {
         let innerW = max(2, w - ear * 2)
         let bot = min(br, h - ear, innerW / 2)
 
-        // Start at top-left outer ear tip on the top screen edge
         path.move(to: CGPoint(x: 0, y: h))
-        // Flat top edge across the whole panel
         path.addLine(to: CGPoint(x: w, y: h))
-        // Right concave ear curving inward & down
         path.addQuadCurve(to: CGPoint(x: w - ear, y: h - ear), control: CGPoint(x: w - ear, y: h))
-        // Right vertical edge
         path.addLine(to: CGPoint(x: w - ear, y: bot))
-        // Bottom-right rounded corner
         path.addQuadCurve(to: CGPoint(x: w - ear - bot, y: 0), control: CGPoint(x: w - ear, y: 0))
-        // Bottom horizontal edge
         path.addLine(to: CGPoint(x: ear + bot, y: 0))
-        // Bottom-left rounded corner
         path.addQuadCurve(to: CGPoint(x: ear, y: bot), control: CGPoint(x: ear, y: 0))
-        // Left vertical edge
         path.addLine(to: CGPoint(x: ear, y: h - ear))
-        // Left concave ear curving outward & up back to top edge
         path.addQuadCurve(to: CGPoint(x: 0, y: h), control: CGPoint(x: ear, y: h))
         path.closeSubpath()
         return path
@@ -1041,7 +1533,9 @@ public final class NotchHUDController {
     private var exitWatchdogTask: Task<Void, Never>?
     private var mode: PresentationMode = .hidden
     private var lastHasHardwareNotch: Bool = true
+    private var lastStyle: NotchHUDStyle = .classicWings
     private var lastDescriptor: InputSourceDescriptor?
+    private var previousBadgeForTransition: String?
     private var lastSettings: NotchHUDSettings?
     private var exitGeneration: UInt64 = 0
     private let holdDurationSeconds: TimeInterval = 0.95
@@ -1087,7 +1581,6 @@ public final class NotchHUDController {
            settings.isPersistent {
             showPersistentDocked(descriptor: descriptor, settings: settings, animated: false)
         } else if let panel, mode == .hidden {
-            // Keep the transparent overlay panel alive in the newly active Space / full-screen Space
             panel.collectionBehavior = Self.hudCollectionBehavior
             panel.level = Self.hudWindowLevel
             panel.alphaValue = 0.0
@@ -1111,6 +1604,9 @@ public final class NotchHUDController {
     public func syncPersistentDisplay(descriptor: InputSourceDescriptor?, settings: NotchHUDSettings) {
         lastSettings = settings
         if let descriptor {
+            if let existing = lastDescriptor, existing.id != descriptor.id {
+                previousBadgeForTransition = existing.shortBadge
+            }
             lastDescriptor = descriptor
         }
         guard settings.isEnabled, settings.isPersistent else {
@@ -1132,14 +1628,52 @@ public final class NotchHUDController {
         }
         guard let screen = NotchGeometryResolver.resolveActiveScreen() else { return }
 
+        if let existing = lastDescriptor, existing.id != descriptor.id {
+            previousBadgeForTransition = existing.shortBadge
+        }
+
         let anchor = NotchGeometryResolver.resolveAnchor(for: screen)
-        let (leftWing, rightWing) = computeWingWidths(anchor: anchor, descriptor: descriptor, settings: settings)
-        let ear = anchor.hasHardwareNotch ? NotchCanvasView.earRadius : 0
+        let style = settings.style
+        let ear = (anchor.hasHardwareNotch && style != .frostedGlass) ? NotchCanvasView.earRadius : 0
 
         let expandedFrame: CGRect
         let anchorRangeInPanel: ClosedRange<CGFloat>
+        var leftWing: CGFloat = 0
+        var rightWing: CGFloat = 0
 
-        if anchor.hasHardwareNotch {
+        if style == .frostedGlass {
+            let pillH: CGFloat = (settings.size == .compact) ? 26 : 30
+            let pillW = computePillWidth(descriptor: descriptor, settings: settings)
+            let topOffset: CGFloat = anchor.hasHardwareNotch ? (anchor.height + 6) : 8
+            let pillY = anchor.screenFrame.maxY - topOffset - pillH
+            expandedFrame = CGRect(x: anchor.screenFrame.midX - pillW / 2, y: pillY, width: pillW, height: pillH)
+            anchorRangeInPanel = 0...0
+        } else if style == .dynamicDrop {
+            let isCompact = (settings.size == .compact)
+            if anchor.hasHardwareNotch {
+                let extraDrop: CGFloat = isCompact ? 20 : 28
+                let totalH = anchor.height + extraDrop
+                let desiredWidth = max(
+                    (anchor.anchorMaxX - anchor.anchorMinX) + (isCompact ? 28 : 48),
+                    computeDynamicDropWidth(descriptor: descriptor, previousBadge: previousBadgeForTransition, settings: settings)
+                )
+                let maxPanelW = anchor.screenFrame.width - 24
+                let panelW = min(maxPanelW, desiredWidth)
+                let midX = (anchor.anchorMinX + anchor.anchorMaxX) / 2
+                let panelMinX = midX - panelW / 2
+                let panelY = anchor.screenFrame.maxY - totalH
+                expandedFrame = CGRect(x: panelMinX, y: panelY, width: panelW, height: totalH)
+                let anchorStartInPanel = anchor.anchorMinX - panelMinX
+                anchorRangeInPanel = anchorStartInPanel...(anchorStartInPanel + (anchor.anchorMaxX - anchor.anchorMinX))
+            } else {
+                let pillH: CGFloat = isCompact ? 28 : 34
+                let pillW = computeDynamicDropWidth(descriptor: descriptor, previousBadge: previousBadgeForTransition, settings: settings)
+                let pillY = anchor.screenFrame.maxY - 6 - pillH
+                expandedFrame = CGRect(x: anchor.screenFrame.midX - pillW / 2, y: pillY, width: pillW, height: pillH)
+                anchorRangeInPanel = 0...0
+            }
+        } else if anchor.hasHardwareNotch {
+            (leftWing, rightWing) = computeWingWidths(anchor: anchor, descriptor: descriptor, settings: settings)
             let panelMinX = anchor.anchorMinX - leftWing - ear
             let panelMaxX = anchor.anchorMaxX + rightWing + ear
             let panelY = anchor.screenFrame.maxY - anchor.height
@@ -1147,25 +1681,28 @@ public final class NotchHUDController {
             let anchorStartInPanel = ear + leftWing
             anchorRangeInPanel = anchorStartInPanel...(anchorStartInPanel + (anchor.anchorMaxX - anchor.anchorMinX))
         } else {
+            let pillH: CGFloat = (style == .minimalPulse) ? 24 : anchor.height
             let pillWidth = computePillWidth(descriptor: descriptor, settings: settings)
-            let pillY = anchor.screenFrame.maxY - 6 - anchor.height
-            expandedFrame = CGRect(x: anchor.screenFrame.midX - pillWidth / 2, y: pillY, width: pillWidth, height: anchor.height)
+            let pillY = anchor.screenFrame.maxY - 6 - pillH
+            expandedFrame = CGRect(x: anchor.screenFrame.midX - pillWidth / 2, y: pillY, width: pillWidth, height: pillH)
             anchorRangeInPanel = 0...0
         }
 
-        let hex = NotchColorPalette.resolvedHex(for: descriptor, customColors: settings.customSourceColors)
-        let accentColor = NSColor.fromNotchHex(hex)
+        let primaryHex = NotchColorPalette.resolvedHex(for: descriptor, customColors: settings.customSourceColors)
+        let secondaryHex = NotchColorPalette.secondaryHex(for: descriptor, customColors: settings.customSourceColors)
+        let accentColor = NSColor.fromNotchHex(primaryHex)
+        let secondaryColor = NSColor.fromNotchHex(secondaryHex)
 
         let (panel, canvas) = ensurePanel()
-        let wasVisible = (mode != .hidden && panel.alphaValue > 0.01)
+        let wasVisible = (mode != .hidden && panel.alphaValue > 0.01 && lastStyle == style)
         lastHasHardwareNotch = anchor.hasHardwareNotch
+        lastStyle = style
         lastDescriptor = descriptor
         lastSettings = settings
         exitGeneration &+= 1
         dismissTask?.cancel()
         exitWatchdogTask?.cancel()
 
-        // Reset transform and animations before resizing to avoid coordinate drift after width changes
         canvas.prepareForFrameResize()
         canvas.isHidden = false
         if panel.frame != expandedFrame {
@@ -1175,15 +1712,17 @@ public final class NotchHUDController {
         canvas.layoutNotch(
             panelSize: expandedFrame.size,
             hasHardwareNotch: anchor.hasHardwareNotch,
+            hardwareNotchHeight: anchor.height,
             anchorRangeInPanel: anchorRangeInPanel,
             leftWingWidth: leftWing,
             rightWingWidth: rightWing,
             descriptor: descriptor,
+            previousBadge: previousBadgeForTransition,
             settings: settings,
-            accentColor: accentColor
+            accentColor: accentColor,
+            secondaryColor: secondaryColor
         )
 
-        // Always re-assert collectionBehavior, level & front order to survive Space switches & full-screen apps
         panel.collectionBehavior = Self.hudCollectionBehavior
         panel.level = Self.hudWindowLevel
         panel.ignoresMouseEvents = true
@@ -1191,12 +1730,14 @@ public final class NotchHUDController {
         panel.orderFrontRegardless()
         mode = .transientExpanded
 
-        Self.logger.info("NotchHUD show: badge=\(descriptor.shortBadge, privacy: .public) notch=\(anchor.hasHardwareNotch) frame=\(Int(expandedFrame.minX)),\(Int(expandedFrame.minY)),\(Int(expandedFrame.width))x\(Int(expandedFrame.height))")
+        Self.logger.info("NotchHUD show: style=\(style.rawValue, privacy: .public) badge=\(descriptor.shortBadge, privacy: .public) notch=\(anchor.hasHardwareNotch)")
 
         canvas.playEntranceAnimation(
             hasHardwareNotch: anchor.hasHardwareNotch,
+            style: style,
             isAlreadyVisible: wasVisible,
             accentColor: accentColor,
+            secondaryColor: secondaryColor,
             glowEffect: settings.glowEffect
         )
 
@@ -1217,17 +1758,20 @@ public final class NotchHUDController {
         guard let screen = NotchGeometryResolver.resolveActiveScreen() else { return }
 
         let anchor = NotchGeometryResolver.resolveAnchor(for: screen)
-        let ear = anchor.hasHardwareNotch ? NotchCanvasView.earRadius : 0
-        let badgeFont = NSFont.systemFont(ofSize: anchor.hasHardwareNotch ? 10.0 : 9.5, weight: .bold)
+        let style = settings.style
+        let isFrosted = (style == .frostedGlass)
+        let useNotchShape = anchor.hasHardwareNotch && !isFrosted
+        let ear = useNotchShape ? NotchCanvasView.earRadius : 0
+        let badgeFont = NSFont.systemFont(ofSize: useNotchShape ? 10.0 : 9.5, weight: .bold)
         let badgeTextW = ceil((descriptor.shortBadge as NSString).size(withAttributes: [.font: badgeFont]).width)
-        let badgeW = max(anchor.hasHardwareNotch ? 20 : 19, badgeTextW + 8)
+        let badgeW = max(useNotchShape ? 20 : 19, badgeTextW + 8)
 
         let dockSide: NotchDisplaySide = (settings.side == .left) ? .left : .right
         let dockedFrame: CGRect
         let anchorRangeInPanel: ClosedRange<CGFloat>
         let wingWidth: CGFloat
 
-        if anchor.hasHardwareNotch {
+        if useNotchShape {
             let desiredWing = max(34, badgeW + 14)
             let avail = dockSide == .left
                 ? max(0, anchor.maxLeftSpace - ear)
@@ -1245,16 +1789,20 @@ public final class NotchHUDController {
             wingWidth = 0
             let pillH: CGFloat = 22
             let pillW = max(44, 7 + 6 + 5 + badgeW + 8)
-            let pillY = anchor.screenFrame.maxY - 4 - pillH
+            let topOffset: CGFloat = (anchor.hasHardwareNotch && isFrosted) ? (anchor.height + 4) : 4
+            let pillY = anchor.screenFrame.maxY - topOffset - pillH
             dockedFrame = CGRect(x: anchor.screenFrame.midX - pillW / 2, y: pillY, width: pillW, height: pillH)
             anchorRangeInPanel = 0...0
         }
 
-        let hex = NotchColorPalette.resolvedHex(for: descriptor, customColors: settings.customSourceColors)
-        let accentColor = NSColor.fromNotchHex(hex)
+        let primaryHex = NotchColorPalette.resolvedHex(for: descriptor, customColors: settings.customSourceColors)
+        let secondaryHex = NotchColorPalette.secondaryHex(for: descriptor, customColors: settings.customSourceColors)
+        let accentColor = NSColor.fromNotchHex(primaryHex)
+        let secondaryColor = NSColor.fromNotchHex(secondaryHex)
 
         let (panel, canvas) = ensurePanel()
         lastHasHardwareNotch = anchor.hasHardwareNotch
+        lastStyle = style
         lastDescriptor = descriptor
         lastSettings = settings
         exitGeneration &+= 1
@@ -1272,17 +1820,19 @@ public final class NotchHUDController {
         canvas.layoutPersistentDocked(
             panelSize: dockedFrame.size,
             hasHardwareNotch: anchor.hasHardwareNotch,
+            style: style,
             dockSide: dockSide,
             wingWidth: wingWidth,
             anchorRangeInPanel: anchorRangeInPanel,
             descriptor: descriptor,
-            accentColor: accentColor
+            accentColor: accentColor,
+            secondaryColor: secondaryColor
         )
 
         panel.collectionBehavior = Self.hudCollectionBehavior
         panel.level = Self.hudWindowLevel
         panel.ignoresMouseEvents = true
-        let targetAlpha: CGFloat = anchor.hasHardwareNotch ? 1.0 : 0.88
+        let targetAlpha: CGFloat = useNotchShape ? 1.0 : 0.90
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.14
@@ -1311,6 +1861,7 @@ public final class NotchHUDController {
         guard let panel, let canvas = canvasView, mode != .hidden else { return }
         let generation = exitGeneration
         let hasNotch = lastHasHardwareNotch
+        let style = lastStyle
 
         exitWatchdogTask?.cancel()
         exitWatchdogTask = Task { @MainActor [weak self] in
@@ -1322,7 +1873,7 @@ public final class NotchHUDController {
             self.mode = .hidden
         }
 
-        canvas.playExitAnimation(hasHardwareNotch: hasNotch) { [weak self] in
+        canvas.playExitAnimation(hasHardwareNotch: hasNotch, style: style) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.exitGeneration == generation else { return }
                 self.exitWatchdogTask?.cancel()
@@ -1382,6 +1933,23 @@ public final class NotchHUDController {
         let shortName = NotchCanvasView.shortDisplayName(from: descriptor.localizedName)
         let nameTextW = ceil((shortName as NSString).size(withAttributes: [.font: nameFont]).width)
 
+        if settings.style == .minimalPulse {
+            let rawLeft: CGFloat
+            let rawRight: CGFloat
+            switch settings.side {
+            case .both:
+                rawLeft = 26
+                rawRight = max(34, badgeW + 14)
+            case .left:
+                rawLeft = max(36, badgeW + 16)
+                rawRight = 0
+            case .right:
+                rawLeft = 0
+                rawRight = max(36, badgeW + 16)
+            }
+            return (min(rawLeft, availableLeft), min(rawRight, availableRight))
+        }
+
         let rawLeft: CGFloat
         let rawRight: CGFloat
 
@@ -1410,9 +1978,29 @@ public final class NotchHUDController {
             }
         }
 
-        let clampedLeft = min(rawLeft, availableLeft)
-        let clampedRight = min(rawRight, availableRight)
-        return (clampedLeft, clampedRight)
+        return (min(rawLeft, availableLeft), min(rawRight, availableRight))
+    }
+
+    private func computeDynamicDropWidth(
+        descriptor: InputSourceDescriptor,
+        previousBadge: String?,
+        settings: NotchHUDSettings
+    ) -> CGFloat {
+        let isCompact = (settings.size == .compact)
+        let badgeFont = NSFont.systemFont(ofSize: isCompact ? 10.5 : 11.5, weight: .bold)
+        let nameFont = NSFont.systemFont(ofSize: isCompact ? 11.0 : 12.0, weight: .semibold)
+        let badgeW = max(24, ceil((descriptor.shortBadge as NSString).size(withAttributes: [.font: badgeFont]).width) + 10)
+        if isCompact {
+            return max(100, 18 + 12 + 6 + badgeW + 18)
+        }
+        let shortName = NotchCanvasView.shortDisplayName(from: descriptor.localizedName)
+        let nameW = min(100, ceil((shortName as NSString).size(withAttributes: [.font: nameFont]).width) + 2)
+        var prevW: CGFloat = 0
+        if let prev = previousBadge, prev != descriptor.shortBadge {
+            let prevFont = NSFont.systemFont(ofSize: 10.0, weight: .medium)
+            prevW = ceil(("\(prev) →" as NSString).size(withAttributes: [.font: prevFont]).width) + 7
+        }
+        return min(260, max(168, 28 + 14 + 6 + prevW + badgeW + 7 + nameW + 28))
     }
 
     private func computePillWidth(descriptor: InputSourceDescriptor, settings: NotchHUDSettings) -> CGFloat {
@@ -1421,11 +2009,14 @@ public final class NotchHUDController {
         let nameFont = NSFont.systemFont(ofSize: isCompact ? 10.5 : 11.5, weight: .medium)
         let badgeTextW = ceil((descriptor.shortBadge as NSString).size(withAttributes: [.font: badgeFont]).width)
         let badgeW = max(isCompact ? 20 : 22, badgeTextW + (isCompact ? 8 : 10))
+        if settings.style == .minimalPulse {
+            return max(52, 10 + 6 + 6 + badgeW + 10)
+        }
         if isCompact {
-            return 10 + 12 + 6 + badgeW + 10
+            return 11 + 12 + 6 + badgeW + 11
         }
         let shortName = NotchCanvasView.shortDisplayName(from: descriptor.localizedName)
         let nameTextW = ceil((shortName as NSString).size(withAttributes: [.font: nameFont]).width)
-        return min(220, 10 + 14 + 6 + badgeW + 6 + nameTextW + 12)
+        return min(228, 11 + 14 + 6 + badgeW + 6 + nameTextW + 13)
     }
 }
