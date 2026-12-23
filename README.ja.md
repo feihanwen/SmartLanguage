@@ -13,7 +13,7 @@
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#プライバシー)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-[简体中文](README.md) · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md) · [🎬 デモ動画](docs/video/LangFlow_promo_20s.mp4)
+[简体中文](README.md) · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md)
 
 </div>
 
