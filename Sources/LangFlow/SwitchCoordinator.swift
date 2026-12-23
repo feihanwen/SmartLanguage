@@ -66,6 +66,9 @@ public final class SwitchCoordinator: ObservableObject {
     nonisolated(unsafe) private var wakeRecoveryTask: Task<Void, Never>?
     nonisolated(unsafe) private var healthCheckTask: Task<Void, Never>?
     private let selfBundleID: String?
+    private var managedCursorIndicatorHidden: Bool = false
+    private var managedNativeMenuBarIndicatorHidden: Bool = false
+    private var hasPreparedForTermination: Bool = false
 
     public init(
         ruleStore: RuleStore = RuleStore(),
@@ -107,10 +110,14 @@ public final class SwitchCoordinator: ObservableObject {
 
         self.inputFocusMonitor.isTypingKeyTriggerEnabled = self.config.typingKeyTriggerEnabled
         self.isDeepCursorIndicatorDisabled = SystemCursorIndicatorManager.isRedesignedCursorFeatureFlagDisabled()
-        self.isNativeMenuBarIndicatorHidden = SystemCursorIndicatorManager.isNativeMenuBarInputIndicatorHidden()
-        if self.config.hideSystemCursorIndicator && !SystemCursorIndicatorManager.isSystemIndicatorDisabled() {
-            SystemCursorIndicatorManager.setSystemIndicatorHidden(true)
+        if self.config.hideNativeMenuBarInputIndicator {
+            self.managedNativeMenuBarIndicatorHidden = true
+            if !SystemCursorIndicatorManager.isNativeMenuBarInputIndicatorHidden() {
+                SystemCursorIndicatorManager.setNativeMenuBarInputIndicatorHidden(true)
+            }
         }
+        self.isNativeMenuBarIndicatorHidden = SystemCursorIndicatorManager.isNativeMenuBarInputIndicatorHidden()
+        reconcileSystemCursorIndicatorState()
 
         refreshLaunchAtLoginStatus()
         bindCallbacks()
@@ -321,7 +328,7 @@ public final class SwitchCoordinator: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.flushMemoryToDiskNow()
+                self?.prepareForTermination()
             }
         }
 
@@ -1050,6 +1057,44 @@ public final class SwitchCoordinator: ObservableObject {
         }
     }
 
+    private var shouldHideSystemCursorIndicator: Bool {
+        config.hideSystemCursorIndicator && config.notchHUD.isEnabled
+    }
+
+    private func reconcileSystemCursorIndicatorState() {
+        if shouldHideSystemCursorIndicator {
+            managedCursorIndicatorHidden = true
+            if !SystemCursorIndicatorManager.isSystemIndicatorDisabled() {
+                SystemCursorIndicatorManager.setSystemIndicatorHidden(true)
+            }
+        } else if managedCursorIndicatorHidden {
+            managedCursorIndicatorHidden = false
+            SystemCursorIndicatorManager.setSystemIndicatorHidden(false)
+        }
+        syncSystemIndicatorRestoreGuard()
+    }
+
+    private func syncSystemIndicatorRestoreGuard() {
+        SystemCursorIndicatorManager.updateRestoreGuard(
+            restoreCursorIndicator: managedCursorIndicatorHidden,
+            restoreNativeMenuBarIndicator: managedNativeMenuBarIndicatorHidden
+        )
+    }
+
+    public func prepareForTermination() {
+        guard !hasPreparedForTermination else { return }
+        hasPreparedForTermination = true
+        flushMemoryToDiskNow()
+        notchHUDController.hideImmediately()
+        floatingIndicatorController.hide()
+        SystemCursorIndicatorManager.restoreManagedOverridesSynchronously(
+            restoreCursorIndicator: managedCursorIndicatorHidden,
+            restoreNativeMenuBarIndicator: managedNativeMenuBarIndicatorHidden
+        )
+        managedCursorIndicatorHidden = false
+        managedNativeMenuBarIndicatorHidden = false
+    }
+
     private func flushMemoryToDiskNow() {
         guard contextMemory.isDirty else { return }
         let exported = contextMemory.exportPersistedAppMemory()
@@ -1192,10 +1237,14 @@ public final class SwitchCoordinator: ObservableObject {
 
     public func setHideSystemCursorIndicator(_ hidden: Bool) {
         config.hideSystemCursorIndicator = hidden
-        SystemCursorIndicatorManager.setSystemIndicatorHidden(hidden)
         if hidden && !config.notchHUD.isEnabled {
             config.notchHUD.isEnabled = true
+            notchHUDController.syncPersistentDisplay(
+                descriptor: inputSourceManager.currentInputSource,
+                settings: config.notchHUD
+            )
         }
+        reconcileSystemCursorIndicatorState()
         persist()
     }
 
@@ -1208,10 +1257,10 @@ public final class SwitchCoordinator: ObservableObject {
         refreshCursorIndicatorStatus()
         if ok && disabled {
             config.hideSystemCursorIndicator = true
-            SystemCursorIndicatorManager.setSystemIndicatorHidden(true)
             if !config.notchHUD.isEnabled {
                 config.notchHUD.isEnabled = true
             }
+            reconcileSystemCursorIndicatorState()
             persist()
         }
         return ok
@@ -1223,7 +1272,9 @@ public final class SwitchCoordinator: ObservableObject {
 
     public func setHideNativeMenuBarInputIndicator(_ hidden: Bool) {
         config.hideNativeMenuBarInputIndicator = hidden
+        managedNativeMenuBarIndicatorHidden = hidden
         SystemCursorIndicatorManager.setNativeMenuBarInputIndicatorHidden(hidden)
+        syncSystemIndicatorRestoreGuard()
         isNativeMenuBarIndicatorHidden = hidden
         // Option A linkage: when hiding native macOS menu bar indicator, auto-switch LangFlow to dynamic badge
         if hidden && config.menuBarStyle == .minimalIcon {
@@ -1338,6 +1389,7 @@ public final class SwitchCoordinator: ObservableObject {
         let colorsChanged = (config.notchHUD.customSourceColors != settings.customSourceColors)
         config.notchHUD = settings
         persist()
+        reconcileSystemCursorIndicatorState()
         if !settings.isEnabled {
             notchHUDController.hideImmediately()
         } else if preview, let current = inputSourceManager.currentInputSource {

@@ -1,4 +1,5 @@
 import CoreFoundation
+import Darwin
 import Foundation
 
 @MainActor
@@ -8,6 +9,9 @@ public final class SystemCursorIndicatorManager {
     private static let featureFlagKey = "redesigned_text_cursor"
     private static let textInputMenuDomain = "com.apple.TextInputMenu" as CFString
     private static let textInputMenuVisibleKey = "visible" as CFString
+    private static var guardProcess: Process?
+    private static var guardWriteHandle: FileHandle?
+    private static var didInstallSigPipeIgnore = false
 
     /// Reads whether the native macOS menu bar input source icon is hidden (`com.apple.TextInputMenu` -> `visible`).
     public static func isNativeMenuBarInputIndicatorHidden() -> Bool {
@@ -31,7 +35,7 @@ public final class SystemCursorIndicatorManager {
 
     /// Updates `com.apple.TextInputMenu` `visible` and restarts `TextInputMenuAgent`
     /// so macOS immediately hides or restores the native menu bar language indicator without reboot.
-    public static func setNativeMenuBarInputIndicatorHidden(_ hidden: Bool) {
+    public static func setNativeMenuBarInputIndicatorHidden(_ hidden: Bool, synchronous: Bool = false) {
         let cfValue: CFPropertyList = hidden ? kCFBooleanFalse : kCFBooleanTrue
         CFPreferencesSetValue(
             textInputMenuVisibleKey,
@@ -45,19 +49,11 @@ public final class SystemCursorIndicatorManager {
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        restartTextInputMenuAgent()
+        restartTextInputMenuAgent(synchronous: synchronous)
     }
 
-    public static func restartTextInputMenuAgent() {
-        DispatchQueue.global(qos: .utility).async {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-            process.arguments = ["TextInputMenuAgent"]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try? process.run()
-            process.waitUntilExit()
-        }
+    public static func restartTextInputMenuAgent(synchronous: Bool = false) {
+        runKillall(arguments: ["TextInputMenuAgent"], synchronous: synchronous)
     }
 
     public static func isSystemIndicatorDisabled() -> Bool {
@@ -79,7 +75,7 @@ public final class SystemCursorIndicatorManager {
         return false
     }
 
-    public static func setSystemIndicatorHidden(_ hidden: Bool) {
+    public static func setSystemIndicatorHidden(_ hidden: Bool, synchronous: Bool = false) {
         let cfValue: CFPropertyList? = hidden ? kCFBooleanFalse : nil
         CFPreferencesSetValue(
             key,
@@ -93,21 +89,117 @@ public final class SystemCursorIndicatorManager {
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        restartCursorUIViewService()
+        restartCursorUIViewService(synchronous: synchronous)
     }
 
-    /// Restarts CursorUIViewService asynchronously (SIGKILL, since it ignores SIGTERM)
-    /// so macOS immediately reloads `TSMLanguageIndicatorEnabled` without sudo or reboot.
-    public static func restartCursorUIViewService() {
-        DispatchQueue.global(qos: .utility).async {
+    /// Restarts CursorUIViewService and TextInputSwitcher (SIGKILL, since CursorUIViewService ignores SIGTERM)
+    /// so macOS reloads `TSMLanguageIndicatorEnabled` immediately without sudo or reboot.
+    public static func restartCursorUIViewService(synchronous: Bool = false) {
+        runKillall(arguments: ["-9", "CursorUIViewService", "TextInputSwitcher"], synchronous: synchronous)
+    }
+
+    private static func runKillall(arguments: [String], synchronous: Bool) {
+        let execute: @Sendable () -> Void = {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-            process.arguments = ["-9", "CursorUIViewService"]
+            process.arguments = arguments
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try? process.run()
             process.waitUntilExit()
         }
+        if synchronous {
+            execute()
+        } else {
+            DispatchQueue.global(qos: .utility).async(execute: execute)
+        }
+    }
+
+    /// Maintains a lightweight pipe-bound helper process while LangFlow is hiding native macOS
+    /// indicators so that even an abrupt exit (Force Quit / SIGKILL / crash) restores stock defaults.
+    public static func updateRestoreGuard(restoreCursorIndicator: Bool, restoreNativeMenuBarIndicator: Bool) {
+        guard restoreCursorIndicator || restoreNativeMenuBarIndicator else {
+            disarmRestoreGuard(synchronous: false)
+            return
+        }
+
+        if !didInstallSigPipeIgnore {
+            signal(SIGPIPE, SIG_IGN)
+            didInstallSigPipeIgnore = true
+        }
+
+        if guardProcess == nil || guardProcess?.isRunning == false {
+            let script = """
+            trap '' INT TERM HUP
+            cursor=0
+            menubar=0
+            clean=0
+            while IFS= read -r line; do
+              case "$line" in
+                CURSOR=*) cursor="${line#CURSOR=}" ;;
+                MENUBAR=*) menubar="${line#MENUBAR=}" ;;
+                CLEAN) clean=1; break ;;
+              esac
+            done
+            if [ "$clean" -eq 0 ]; then
+              if [ "$cursor" -eq 1 ]; then
+                /usr/bin/defaults delete -g TSMLanguageIndicatorEnabled 2>/dev/null || true
+                /usr/bin/killall -9 CursorUIViewService 2>/dev/null || true
+                /usr/bin/killall -9 TextInputSwitcher 2>/dev/null || true
+              fi
+              if [ "$menubar" -eq 1 ]; then
+                /usr/bin/defaults write com.apple.TextInputMenu visible -bool true 2>/dev/null || true
+                /usr/bin/killall TextInputMenuAgent 2>/dev/null || true
+              fi
+            fi
+            """
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", script]
+            let pipe = Pipe()
+            process.standardInput = pipe
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                guardProcess = process
+                guardWriteHandle = pipe.fileHandleForWriting
+            } catch {
+                guardProcess = nil
+                guardWriteHandle = nil
+                return
+            }
+        }
+
+        let payload = "CURSOR=\(restoreCursorIndicator ? 1 : 0)\nMENUBAR=\(restoreNativeMenuBarIndicator ? 1 : 0)\n"
+        try? guardWriteHandle?.write(contentsOf: Data(payload.utf8))
+    }
+
+    public static func disarmRestoreGuard(synchronous: Bool = false) {
+        if let handle = guardWriteHandle {
+            try? handle.write(contentsOf: Data("CLEAN\n".utf8))
+            try? handle.close()
+            guardWriteHandle = nil
+        }
+        if let proc = guardProcess {
+            guardProcess = nil
+            if synchronous && proc.isRunning {
+                proc.waitUntilExit()
+            }
+        }
+    }
+
+    public static func restoreManagedOverridesSynchronously(
+        restoreCursorIndicator: Bool,
+        restoreNativeMenuBarIndicator: Bool
+    ) {
+        if restoreCursorIndicator {
+            setSystemIndicatorHidden(false, synchronous: true)
+        }
+        if restoreNativeMenuBarIndicator {
+            setNativeMenuBarInputIndicatorHidden(false, synchronous: true)
+        }
+        disarmRestoreGuard(synchronous: true)
     }
 
     /// Reads the macOS 14+ system feature flag controlling the redesigned text cursor bubble.
@@ -128,7 +220,7 @@ public final class SystemCursorIndicatorManager {
         if disabled {
             shellCommand = "mkdir -p /Library/Preferences/FeatureFlags/Domain && defaults write \(featureFlagPlistPath) \(featureFlagKey) -dict-add Enabled -bool NO"
         } else {
-            shellCommand = "defaults write \(featureFlagPlistPath) \(featureFlagKey) -dict-add Enabled -bool YES"
+            shellCommand = "defaults delete \(featureFlagPlistPath) \(featureFlagKey) 2>/dev/null || true; if [ -f \(featureFlagPlistPath) ] && [ $(defaults read \(featureFlagPlistPath) 2>/dev/null | tr -d '[:space:]{}()' | wc -c) -eq 0 ]; then rm -f \(featureFlagPlistPath); fi"
         }
         let scriptSource = "do shell script \"\(shellCommand)\" with administrator privileges"
 

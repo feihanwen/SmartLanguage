@@ -508,7 +508,7 @@ public struct DocumentLanguageSettings: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct AppConfig: Codable, Equatable, Sendable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public var version: Int
     public var appRules: [AppRule]
@@ -534,7 +534,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         cjkWorkaroundEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .minimalIcon,
         typingKeyTriggerEnabled: Bool = true,
-        hideSystemCursorIndicator: Bool = false,
+        hideSystemCursorIndicator: Bool = true,
         hideNativeMenuBarInputIndicator: Bool = false,
         notchHUD: NotchHUDSettings = NotchHUDSettings(),
         floatingIndicator: FloatingIndicatorSettings = FloatingIndicatorSettings(),
@@ -578,7 +578,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? AppConfig.currentVersion
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
         self.appRules = try container.decodeIfPresent([AppRule].self, forKey: .appRules) ?? []
         self.urlRules = try container.decodeIfPresent([URLRule].self, forKey: .urlRules) ?? []
         self.fallbackStrategy = try container.decodeIfPresent(FallbackStrategy.self, forKey: .fallbackStrategy) ?? .rememberLast
@@ -586,9 +586,16 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.cjkWorkaroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .cjkWorkaroundEnabled) ?? true
         self.menuBarStyle = try container.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle) ?? .minimalIcon
         self.typingKeyTriggerEnabled = try container.decodeIfPresent(Bool.self, forKey: .typingKeyTriggerEnabled) ?? true
-        self.hideSystemCursorIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? false
-        self.hideNativeMenuBarInputIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideNativeMenuBarInputIndicator) ?? false
         self.notchHUD = try container.decodeIfPresent(NotchHUDSettings.self, forKey: .notchHUD) ?? NotchHUDSettings()
+        if decodedVersion < 2 {
+            let legacyHide = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? false
+            self.hideSystemCursorIndicator = self.notchHUD.isEnabled ? true : legacyHide
+            self.version = AppConfig.currentVersion
+        } else {
+            self.hideSystemCursorIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? true
+            self.version = decodedVersion
+        }
+        self.hideNativeMenuBarInputIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideNativeMenuBarInputIndicator) ?? false
         self.floatingIndicator = try container.decodeIfPresent(FloatingIndicatorSettings.self, forKey: .floatingIndicator) ?? FloatingIndicatorSettings()
         self.peekShortcut = try container.decodeIfPresent(PeekShortcutSettings.self, forKey: .peekShortcut) ?? PeekShortcutSettings()
         self.documentLanguage = try container.decodeIfPresent(DocumentLanguageSettings.self, forKey: .documentLanguage) ?? DocumentLanguageSettings()

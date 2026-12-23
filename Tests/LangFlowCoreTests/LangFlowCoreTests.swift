@@ -211,7 +211,8 @@ struct RuleStoreTests {
         #expect(loaded.browserRulesEnabled == true)
         #expect(loaded.fallbackStrategy == .keepCurrent)
         #expect(loaded.typingKeyTriggerEnabled == true)
-        #expect(loaded.hideSystemCursorIndicator == false)
+        #expect(loaded.hideSystemCursorIndicator == true)
+        #expect(loaded.version == AppConfig.currentVersion)
         #expect(loaded.notchHUD == NotchHUDSettings())
     }
 
@@ -804,6 +805,8 @@ struct OptionAAndEnhancementsTests {
     @Test("AppConfig defaults follow Option A with B1/B2/B3 opt-in off")
     func defaultConfigValues() {
         let def = AppConfig.default
+        #expect(def.version == 2)
+        #expect(def.hideSystemCursorIndicator == true)
         #expect(def.menuBarStyle == .minimalIcon)
         #expect(def.hideNativeMenuBarInputIndicator == false)
         #expect(def.notchHUD.isPersistent == false)
@@ -859,6 +862,44 @@ struct OptionAAndEnhancementsTests {
         #expect(legacyLoaded.notchHUD.isPersistent == false)
         #expect(legacyLoaded.floatingIndicator.isEnabled == false)
         #expect(legacyLoaded.peekShortcut.isEnabled == false)
+    }
+
+    @Test("Migrates v1 hideSystemCursorIndicator to v2 based on Notch HUD state while preserving v2 overrides")
+    func migratesCursorIndicatorV1ToV2() throws {
+        let decoder = JSONDecoder()
+
+        let v1NotchOn = """
+        {
+          "version": 1,
+          "hideSystemCursorIndicator": false,
+          "notchHUD": { "isEnabled": true }
+        }
+        """
+        let migratedOn = try decoder.decode(AppConfig.self, from: Data(v1NotchOn.utf8))
+        #expect(migratedOn.version == 2)
+        #expect(migratedOn.hideSystemCursorIndicator == true)
+
+        let v1NotchOff = """
+        {
+          "version": 1,
+          "hideSystemCursorIndicator": false,
+          "notchHUD": { "isEnabled": false }
+        }
+        """
+        let migratedOff = try decoder.decode(AppConfig.self, from: Data(v1NotchOff.utf8))
+        #expect(migratedOff.version == 2)
+        #expect(migratedOff.hideSystemCursorIndicator == false)
+
+        let v2ExplicitOff = """
+        {
+          "version": 2,
+          "hideSystemCursorIndicator": false,
+          "notchHUD": { "isEnabled": true }
+        }
+        """
+        let keptOff = try decoder.decode(AppConfig.self, from: Data(v2ExplicitOff.utf8))
+        #expect(keptOff.version == 2)
+        #expect(keptOff.hideSystemCursorIndicator == false)
     }
 
     @Test("NotchAnchorClamper prevents extreme overlays from crushing wing space")

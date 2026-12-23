@@ -1026,7 +1026,7 @@ private struct AppearanceSettingsPane: View {
                         title: L10n.tr("general.hide_cursor_bubble_toggle"),
                         subtitle: L10n.tr("general.hide_cursor_bubble_desc"),
                         isOn: Binding(
-                            get: { coordinator.config.hideSystemCursorIndicator },
+                            get: { coordinator.config.hideSystemCursorIndicator && coordinator.config.notchHUD.isEnabled },
                             set: { coordinator.setHideSystemCursorIndicator($0) }
                         )
                     )
