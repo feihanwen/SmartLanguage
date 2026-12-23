@@ -9,7 +9,7 @@
 앱·웹사이트·문서 본문 언어에 맞춰 입력 소스를 자동 전환하며 노치 HUD를 제공합니다.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#개인정보-보호)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -45,7 +45,7 @@
 
 ## 설치
 
-1. [Releases](https://github.com/feihanwen/LangFlow/releases/latest)에서 **`LangFlow_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
+1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`LangFlow_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
 2. `.dmg`를 열고 `LangFlow.app`을 응용 프로그램 폴더로 드래그.
 3. 첫 실행 시 차단되면 **우클릭 → 열기**, 또는 터미널에서 실행:
    ```bash

@@ -9,7 +9,7 @@
 按应用、按网页、按文档正文自动切换输入法，搭配灵动刘海提示。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隐私)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -45,7 +45,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下载 **`LangFlow_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下载 **`LangFlow_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
 2. 打开 `.dmg`，将 `LangFlow.app` 拖入「应用程序」。
 3. 首次打开若被拦截，**右键 `LangFlow.app` → 打开**，或执行：
    ```bash
