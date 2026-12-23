@@ -44,6 +44,9 @@ for bundle in "${RESOURCE_BUNDLE_PATH}" "${BIN_DIR}/LangFlowCore_LangFlowCore.bu
 done
 cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/en.lproj" "${RESOURCES_DIR}/"
 cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/zh-Hans.lproj" "${RESOURCES_DIR}/"
+cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/zh-Hant.lproj" "${RESOURCES_DIR}/"
+cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/ja.lproj" "${RESOURCES_DIR}/"
+cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/ko.lproj" "${RESOURCES_DIR}/"
 
 # Generate AppIcon.icns using native AppKit + iconutil (matches in-app sidebar icon)
 echo "Generating AppIcon.icns..."
@@ -140,6 +143,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <array>
         <string>en</string>
         <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>ja</string>
+        <string>ko</string>
     </array>
     <key>CFBundleName</key>
     <string>LangFlow</string>

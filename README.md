@@ -11,8 +11,9 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隐私)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**简体中文** · [English](README.en.md) · [🎬 20秒演示视频](docs/video/LangFlow_promo_20s.mp4)
+**简体中文** · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [🎬 演示视频](docs/video/LangFlow_promo_20s.mp4)
 
 </div>
 
@@ -57,3 +58,7 @@
 ## 隐私
 
 100% 本地运行，无联网、无遥测。所有规则和记忆仅保存在 `~/Library/Application Support/LangFlow/`。
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

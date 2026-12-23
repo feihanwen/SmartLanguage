@@ -1,0 +1,192 @@
+/* Menu Bar */
+"menu.accessibility_needed" = "⚠️ 入力フォーカス検出にアクセシビリティ権限が必要です…";
+"menu.current_app" = "現在のアプリ：%@";
+"menu.no_app" = "アクティブなアプリなし";
+"menu.set_rule_for_app" = "「%@」のルールを設定";
+"menu.set_rule_for_site" = "サイト「%@」のルールを設定";
+"menu.remember_last" = "前回の入力ソースを記憶";
+"menu.ignore" = "無視（切り替えない）";
+"menu.clear_rule" = "ルールをクリア（デフォルトを使用）";
+"menu.pause" = "自動切り替えを一時停止";
+"menu.resume" = "自動切り替えを再開";
+"menu.launch_at_login" = "ログイン時に起動";
+"menu.settings" = "設定…";
+"menu.quit" = "LangFlow を終了";
+"menu.paused_tag" = "一時停止中";
+"menu.status_tooltip" = "LangFlow — %@";
+"menu.status_tooltip_paused" = "LangFlow — 一時停止中（%@）";
+
+/* Strategies */
+"strategy.fixed" = "固定";
+"strategy.remember_last" = "記憶";
+"strategy.ignore" = "無視";
+"fallback.keep_current" = "現在のまま";
+"fallback.fixed" = "固定言語";
+"fallback.remember_last" = "アプリごとに記憶";
+"fallback.remember_last_desc" = "入力または手動切り替え後に離脱時の言語を記録します。";
+
+/* URL Match Modes */
+"url_mode.domain" = "ドメイン";
+"url_mode.prefix" = "前方一致";
+"url_mode.contains" = "含む";
+
+/* Settings Window & Sidebar */
+"settings.window_title" = "LangFlow 設定";
+"tab.apps" = "アプリ";
+"tab.websites" = "Webサイト";
+"tab.appearance" = "表示と外観";
+"tab.general" = "一般";
+"sidebar.status_ready" = "動作中";
+"sidebar.status_permission_needed" = "権限が必要";
+"sidebar.status_paused" = "一時停止中";
+
+/* Permissions */
+"perm.banner_title" = "アクセシビリティ権限が必要です";
+"perm.banner_desc" = "入力フォーカスとブラウザURLの検出に使用します。";
+"perm.granted_label" = "アクセシビリティ権限が有効";
+"perm.missing_label" = "アクセシビリティ権限が必要";
+"perm.grant_btn" = "許可";
+"perm.open_settings_btn" = "システム設定";
+
+/* Apps Tab */
+"apps.subtitle" = "アプリごとの入力ソースルール";
+"apps.search_placeholder" = "アプリを検索…";
+"apps.empty_title" = "アプリルールなし";
+"apps.empty_desc" = "右上から追加するか、メニューバーから設定できます。";
+"apps.choose_app" = "アプリを追加";
+"apps.running_apps" = "起動中";
+"apps.no_running_apps" = "他の起動中アプリはありません";
+"apps.strategy" = "ルール";
+"apps.input_source" = "入力ソース";
+"apps.missing_source" = "無効 (%@)";
+"apps.delete" = "削除";
+
+/* Websites Tab */
+"websites.subtitle" = "ドメイン・URLごとに自動切り替え";
+"websites.enable_toggle" = "有効";
+"websites.browsers_title" = "ブラウザ連携";
+"websites.test_browser" = "%@ をテスト";
+"websites.test_click_hint" = "テスト";
+"websites.test_ok" = "接続済";
+"websites.test_no_tab" = "接続済";
+"websites.test_failed" = "要許可";
+"websites.pattern_placeholder" = "github.com または docs.google.com/spreadsheets";
+"websites.add_rule" = "追加";
+"websites.empty_title" = "Webサイトルールなし";
+"websites.empty_desc" = "例：github.com → ABC、zhihu.com → ピンイン。";
+
+/* Appearance Tab */
+"appearance.notch_section" = "ノッチインジケーター";
+"appearance.preview_hint" = "クリックしてノッチでプレビュー";
+"appearance.extras_section" = "クイックインジケーター";
+"appearance.menubar_section" = "メニューバー";
+
+/* General Tab */
+"general.subtitle" = "起動、デフォルト設定、スマート切り替え";
+"general.startup_perm_title" = "起動と権限";
+"general.launch_at_login" = "ログイン時に起動";
+"general.launch_at_login_note" = "LangFlow.app から実行する必要があります";
+"general.fallback_title" = "デフォルト設定";
+"general.fallback_default_source" = "デフォルト入力ソース";
+"general.smart_switch_title" = "スマート切り替え";
+"general.advanced_title" = "詳細と診断";
+"general.trigger_notch_title" = "トリガーと表示";
+"general.typing_trigger_toggle" = "最初のキー入力で自動切り替え";
+"general.typing_trigger_desc" = "クリックせずに打ち始めで即座に切り替えます。";
+"general.hide_cursor_bubble_toggle" = "システムカーソルバブルを非表示";
+"general.hide_cursor_bubble_desc" = "macOS 標準のカーソル横の言語ポップオーバーを隠します。";
+"general.deep_cursor_disable_title" = "カーソルバブルを完全無効化";
+"general.deep_cursor_disable_status_on" = "無効化済（再起動後に適用）";
+"general.deep_cursor_disable_status_off" = "バブルが残る場合に強制的に無効化";
+"general.deep_cursor_disable_btn" = "強制無効化";
+"general.deep_cursor_restore_btn" = "元に戻す";
+"general.deep_cursor_applied_msg" = "適用されました。Macを再起動すると完全に反映されます。";
+"general.deep_cursor_restored_msg" = "元に戻しました。再起動後に反映されます。";
+"general.deep_cursor_cancelled_msg" = "キャンセルまたは認証に失敗しました。";
+"general.notch_hud_toggle" = "ノッチ切り替えアニメーション";
+"general.notch_hud_desc" = "切り替え時にノッチ横へ表示します。";
+"general.notch_style_label" = "スタイル";
+"general.notch_style_classic" = "ウイング";
+"general.notch_style_aurora" = "オーロラ";
+"general.notch_style_drop" = "ドロップ";
+"general.notch_style_minimal" = "パルス";
+"general.notch_style_frosted" = "グラス";
+"general.notch_mode_label" = "モード";
+"general.notch_mode_switch" = "切り替え時";
+"general.notch_mode_persistent" = "常時表示";
+"general.notch_side_label" = "位置";
+"general.notch_side_left" = "左";
+"general.notch_side_both" = "両側";
+"general.notch_side_right" = "右";
+"general.notch_size_label" = "サイズ";
+"general.notch_size_compact" = "コンパクト";
+"general.notch_size_standard" = "標準";
+"general.notch_effect_label" = "エフェクト";
+"general.notch_effect_sweep" = "スイープ";
+"general.notch_effect_flash" = "ボーダー";
+"general.notch_effect_both" = "両方";
+"general.notch_effect_none" = "なし";
+"general.notch_colors_title" = "言語カラー";
+"general.notch_colors_reset" = "リセット";
+"general.peek_shortcut_toggle" = "ノッチ表示ショートカット";
+"general.peek_shortcut_desc" = "いつでも現在の入力ソースを確認できます。";
+"general.peek_shortcut_key_label" = "ショートカット";
+"general.peek_shortcut_recording" = "キーを押してください…";
+"general.peek_shortcut_reset" = "リセット";
+"general.peek_shortcut_preview" = "プレビュー";
+"general.floating_indicator_toggle" = "画面隅フローティングバッジ";
+"general.floating_indicator_desc" = "クリック透過で画面の隅に固定表示します。";
+"general.floating_corner_label" = "位置";
+"general.floating_corner_top_right" = "右上";
+"general.floating_corner_top_left" = "左上";
+"general.floating_corner_bottom_right" = "右下";
+"general.floating_corner_bottom_left" = "左下";
+"general.floating_opacity_label" = "不透明度";
+"general.menubar_title" = "メニューバースタイル";
+"general.menubar_dynamic_title" = "言語バッジ";
+"general.menubar_dynamic_desc" = "EN / 中 / あ";
+"general.menubar_icon_title" = "ミニマルアイコン";
+"general.menubar_icon_desc" = "モノクロ地球儀";
+"general.menubar_drag_hint" = "⌘ を押しながらドラッグして位置を変更できます。";
+"general.hide_native_menubar_toggle" = "標準の入力メニューアイコンを非表示";
+"general.hide_native_menubar_desc" = "LangFlow の動的バッジに自動で切り替えます。";
+"general.ime_compat_title" = "IME 互換性";
+"general.ime_compat_toggle" = "CJK / サードパーティ IME 互換モード";
+"general.ime_compat_desc" = "IME 切替後も英字が入力される問題を防止します。";
+"general.test_switch" = "切り替えテスト";
+"general.test_switch_result_ok" = "%@ に切り替えました";
+"general.test_switch_result_single" = "2つ以上の入力ソースを有効にしてください";
+"general.last_event" = "最新イベント";
+"general.languages_count" = "%d 個の入力ソース";
+"general.reveal_config" = "設定ファイル";
+"general.version" = "LangFlow %@";
+"general.launch_at_login_error" = "LangFlow を「アプリケーション」に移動するか、ログイン項目で許可してください。";
+
+/* Document Language Auto-Detection & Memory */
+"menu.doc_remembered" = "%@ · 記憶済：%@";
+"menu.doc_detected" = "%@ · 検出：%@ (%d%%)";
+"menu.doc_bilingual" = "%@ · 多言語（現状維持）";
+"menu.doc_detecting" = "%@ · 言語を検出中…";
+"menu.doc_insufficient" = "%@ · テキスト不足（現状維持）";
+"menu.doc_active" = "%@";
+"menu.doc_redetect" = "この書類の言語を再検出";
+
+"doc.card_title" = "書類の言語";
+"doc.per_doc_memory_toggle" = "書類ごとに記憶";
+"doc.per_doc_memory_desc" = "Word・PowerPoint・Google Docs を個別に記憶します。";
+"doc.auto_detect_toggle" = "初回オープン時に本文から自動切替";
+"doc.auto_detect_desc" = "主言語を自動検出。二言語混在書類は維持します。";
+"doc.apps_label" = "対象アプリ";
+"doc.app_word" = "Word";
+"doc.app_ppt" = "PowerPoint";
+"doc.app_gdocs" = "Google Docs";
+"doc.threshold_label" = "主言語のしきい値";
+"doc.threshold_desc" = "主言語の割合 ≥ %d%% で自動切り替え";
+"doc.preferred_source_title" = "優先入力ソース";
+"doc.preferred_source_auto" = "自動";
+"doc.office_perm_title" = "Office オートメーション";
+"doc.office_perm_desc" = "Word / PowerPoint の本文を読み取ります";
+"doc.open_automation_btn" = "設定";
+"doc.gdocs_js_tip_title" = "Google Docs 全文読み取り";
+"doc.gdocs_js_tip_desc" = "ブラウザで「Apple Events からの JavaScript を許可」を有効にすると精度が向上します。";
+"doc.gdocs_js_blocked_desc" = "ブラウザの JS が無効なため、タイトル検出にフォールバック中です。";

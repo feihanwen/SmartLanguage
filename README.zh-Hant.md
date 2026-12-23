@@ -1,0 +1,64 @@
+<div align="center">
+
+<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+
+# LangFlow
+
+**macOS 智慧輸入法自動切換工具**
+
+依應用程式、網頁、文件內文自動切換輸入法，搭配動態瀏海提示。
+
+[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隱私)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+
+[简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [🎬 示範影片](docs/video/LangFlow_promo_20s.mp4)
+
+</div>
+
+---
+
+## 核心功能
+
+### 1. 依應用程式 & 網頁自動切換
+<p align="center"><img src="docs/images/feature-context-switching.jpg" alt="依應用程式與網頁切換" width="560" /></p>
+
+- **應用程式規則**：為每個 App 設定「固定語言 / 記憶上次 / 忽略」；切回 App **首鍵打字即切換**，無需先點擊輸入框。
+- **網頁規則**：支援**網域、萬用字元、前綴、包含、網域+路徑**精準匹配（如 `github.com → EN`、`docs.google.com/spreadsheets → EN`）。
+- **8 大瀏覽器**：Safari、Chrome、Edge、Arc、Brave、Vivaldi、Chromium、Opera。未設定規則的網站也會依網域自動記憶。
+
+### 2. 依文件內文智慧識別
+<p align="center"><img src="docs/images/feature-document-detection.jpg" alt="依文件識別" width="560" /></p>
+
+- 支援 **Word、PowerPoint、Google Docs / Slides / Sheets**，每份文件獨立記憶輸入法。
+- 首次開啟自動識別內文主語言；**雙語混排文件**（未達閾值，預設 70%）保持目前輸入法不打擾。
+
+### 3. 動態瀏海 HUD & 極簡指示
+<p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="動態瀏海 HUD" width="560" /></p>
+
+- **瀏海切換動效**：支援切換彈出/常駐、左/右/雙翼、多種光效與自訂語言配色。
+- **快捷喚出**：預設 `⌃⌥L` 隨時檢視目前輸入法。
+- **其他細節**：螢幕角落穿透懸浮徽章、隱藏系統游標氣泡、隱藏原生選單列圖示、CJK/第三方輸入法相容模式。
+
+---
+
+## 安裝
+
+1. 前往 [Releases](https://github.com/feihanwen/LangFlow/releases/latest) 下載 **`LangFlow_v1.0.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+2. 開啟 `.dmg`，將 `LangFlow.app` 拖入「應用程式」。
+3. 首次開啟若被攔截，**右鍵 `LangFlow.app` → 開啟**，或執行：
+   ```bash
+   xattr -cr /Applications/LangFlow.app
+   ```
+4. 在「系統設定 → 隱私權與安全性 → 輔助使用」中授予權限即可使用。
+
+> **從原始碼建置**：`./scripts/bundle.sh`（需 Xcode 16+ / Swift 6）
+
+## 隱私
+
+100% 本機執行，無聯網、無遙測。所有規則與記憶僅儲存在 `~/Library/Application Support/LangFlow/`。
+
+## 授權條款
+
+本專案採用 [MIT License](LICENSE) 授權。

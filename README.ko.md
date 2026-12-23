@@ -1,0 +1,64 @@
+<div align="center">
+
+<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+
+# LangFlow
+
+**macOS 스마트 입력 소스 자동 전환 도구**
+
+앱·웹사이트·문서 본문 언어에 맞춰 입력 소스를 자동 전환하며 노치 HUD를 제공합니다.
+
+[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
+[![Download DMG](https://img.shields.io/badge/Download-v1.0.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/LangFlow/releases/latest)
+[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#개인정보-보호)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+
+[简体中文](README.md) · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · [日本語](README.ja.md) · **한국어** · [🎬 데모 영상](docs/video/LangFlow_promo_20s.mp4)
+
+</div>
+
+---
+
+## 핵심 기능
+
+### 1. 앱 & 웹사이트별 자동 전환
+<p align="center"><img src="docs/images/feature-context-switching.jpg" alt="앱 및 웹사이트 전환" width="560" /></p>
+
+- **앱 규칙**: 앱마다 *고정 / 기억 / 무시* 설정 가능. 클릭 없이 **첫 키 입력 시 바로 전환**.
+- **웹사이트 규칙**: **도메인, 와일드카드, 접두사, 포함, 도메인+경로** 지원 (예: `github.com → EN`, `docs.google.com/spreadsheets → EN`).
+- **8개 브라우저**: Safari, Chrome, Edge, Arc, Brave, Vivaldi, Chromium, Opera. 미설정 사이트도 도메인별로 자동 기억.
+
+### 2. 문서 본문 언어 자동 감지
+<p align="center"><img src="docs/images/feature-document-detection.jpg" alt="문서 언어 감지" width="560" /></p>
+
+- **Word, PowerPoint, Google Docs / Slides / Sheets**를 문서별로 개별 기억.
+- 처음 열 때 본문 주 언어를 자동 감지하며 **이중 언어 문서**(임계값 미만, 기본 70%)는 현재 상태를 유지합니다.
+
+### 3. 다이내믹 노치 HUD & 미니멀 표시기
+<p align="center"><img src="docs/images/feature-notch-hud.jpg" alt="노치 HUD" width="560" /></p>
+
+- **노치 애니메이션**: 전환 시/항상 표시, 좌/우/양쪽, 효과 및 언어별 색상 커스터마이징.
+- **빠른 확인**: `⌃⌥L` 단축키로 언제든 현재 입력 소스 확인.
+- **추가 기능**: 클릭 통과 모서리 플로팅 배지, 시스템 커서 말풍선 숨기기, 기본 메뉴 막대 아이콘 숨기기, CJK / 서드파티 IME 호환 모드.
+
+---
+
+## 설치
+
+1. [Releases](https://github.com/feihanwen/LangFlow/releases/latest)에서 **`LangFlow_v1.0.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
+2. `.dmg`를 열고 `LangFlow.app`을 응용 프로그램 폴더로 드래그.
+3. 첫 실행 시 차단되면 **우클릭 → 열기**, 또는 터미널에서 실행:
+   ```bash
+   xattr -cr /Applications/LangFlow.app
+   ```
+4. *시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용* 권한을 허용하면 바로 사용할 수 있습니다.
+
+> **소스에서 빌드**: `./scripts/bundle.sh` (Xcode 16+ / Swift 6 필요)
+
+## 개인정보 보호
+
+100% 로컬에서 동작하며 네트워크 요청이나 텔레메트리가 없습니다. 설정은 `~/Library/Application Support/LangFlow/`에 저장됩니다.
+
+## 라이선스
+
+[MIT License](LICENSE)로 배포됩니다.
