@@ -48,7 +48,7 @@ private enum NotchGeometryResolver {
         "聚焦",
         "TextInputMenuAgent",
         "CursorUIViewService",
-        "LangFlow"
+        "SmartLanguage"
     ]
 
     private static let ignoredBundleIDs: Set<String> = [

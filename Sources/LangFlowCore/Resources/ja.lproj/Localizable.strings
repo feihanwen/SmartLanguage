@@ -11,19 +11,21 @@
 "menu.resume" = "自動切り替えを再開";
 "menu.launch_at_login" = "ログイン時に起動";
 "menu.settings" = "設定…";
-"menu.quit" = "LangFlow を終了";
+"menu.quit" = "SmartLanguage を終了";
 "menu.paused_tag" = "一時停止中";
-"menu.status_tooltip" = "LangFlow — %@";
-"menu.status_tooltip_paused" = "LangFlow — 一時停止中（%@）";
+"menu.status_tooltip" = "SmartLanguage — %@";
+"menu.status_tooltip_paused" = "SmartLanguage — 一時停止中（%@）";
 
 /* Strategies */
 "strategy.fixed" = "固定";
 "strategy.remember_last" = "記憶";
 "strategy.ignore" = "無視";
-"fallback.keep_current" = "現在のまま";
-"fallback.fixed" = "固定言語";
-"fallback.remember_last" = "アプリごとに記憶";
-"fallback.remember_last_desc" = "入力または手動切り替え後に離脱時の言語を記録します。";
+"fallback.keep_current" = "現在のまま維持";
+"fallback.keep_current_desc" = "アプリやWebサイトを切り替えても現在の入力ソースを変更しません。";
+"fallback.fixed" = "固定言語を使用";
+"fallback.fixed_desc" = "ルール未設定のアプリやWebサイトで指定した入力ソースに切り替えます。";
+"fallback.remember_last" = "前回の言語を記憶";
+"fallback.remember_last_desc" = "アプリやWebサイトごとに最後に使った入力ソースを記憶し、次回自動で復元します。";
 
 /* URL Match Modes */
 "url_mode.domain" = "ドメイン";
@@ -31,7 +33,7 @@
 "url_mode.contains" = "含む";
 
 /* Settings Window & Sidebar */
-"settings.window_title" = "LangFlow 設定";
+"settings.window_title" = "SmartLanguage 設定";
 "tab.apps" = "アプリ";
 "tab.websites" = "Webサイト";
 "tab.appearance" = "表示と外観";
@@ -79,22 +81,23 @@
 "appearance.notch_section" = "ノッチインジケーター";
 "appearance.preview_hint" = "クリックしてノッチでプレビュー";
 "appearance.extras_section" = "クイックインジケーター";
-"appearance.menubar_section" = "メニューバー";
+"appearance.menubar_section" = "メニューバーとシステム表示";
 
 /* General Tab */
 "general.subtitle" = "起動、デフォルト設定、スマート切り替え";
 "general.startup_perm_title" = "起動と権限";
 "general.launch_at_login" = "ログイン時に起動";
-"general.launch_at_login_note" = "LangFlow.app から実行する必要があります";
-"general.fallback_title" = "デフォルト設定";
+"general.launch_at_login_note" = "SmartLanguage.app から実行する必要があります";
+"general.fallback_title" = "デフォルト動作";
+"general.fallback_unmatched_label" = "ルール未設定のアプリとWebサイト";
 "general.fallback_default_source" = "デフォルト入力ソース";
 "general.smart_switch_title" = "スマート切り替え";
 "general.advanced_title" = "詳細と診断";
 "general.trigger_notch_title" = "トリガーと表示";
-"general.typing_trigger_toggle" = "最初のキー入力で自動切り替え";
-"general.typing_trigger_desc" = "クリックせずに打ち始めで即座に切り替えます。";
+"general.typing_trigger_toggle" = "ウィンドウに戻ってすぐ入力で切り替え";
+"general.typing_trigger_desc" = "入力欄をクリックせず最初のキー入力で即座に切り替えます（既定でオン推奨）。";
 "general.hide_cursor_bubble_toggle" = "システムカーソルバブルを非表示";
-"general.hide_cursor_bubble_desc" = "macOS 標準のカーソル横の言語ポップオーバーを隠します。";
+"general.hide_cursor_bubble_desc" = "macOS 標準のカーソル言語バブルを非表示にします。終了時に自動復元（起動中のアプリは再起動で反映）。";
 "general.deep_cursor_disable_title" = "カーソルバブルを完全無効化";
 "general.deep_cursor_disable_status_on" = "無効化済（再起動後に適用）";
 "general.deep_cursor_disable_status_off" = "バブルが残る場合に強制的に無効化";
@@ -149,7 +152,7 @@
 "general.menubar_icon_desc" = "モノクロ地球儀";
 "general.menubar_drag_hint" = "⌘ を押しながらドラッグして位置を変更できます。";
 "general.hide_native_menubar_toggle" = "標準の入力メニューアイコンを非表示";
-"general.hide_native_menubar_desc" = "LangFlow の動的バッジに自動で切り替えます。";
+"general.hide_native_menubar_desc" = "SmartLanguage の言語バッジに自動で切り替えます。SmartLanguage 終了時に自動で復元されます。";
 "general.ime_compat_title" = "IME 互換性";
 "general.ime_compat_toggle" = "CJK / サードパーティ IME 互換モード";
 "general.ime_compat_desc" = "IME 切替後も英字が入力される問題を防止します。";
@@ -159,8 +162,8 @@
 "general.last_event" = "最新イベント";
 "general.languages_count" = "%d 個の入力ソース";
 "general.reveal_config" = "設定ファイル";
-"general.version" = "LangFlow %@";
-"general.launch_at_login_error" = "LangFlow を「アプリケーション」に移動するか、ログイン項目で許可してください。";
+"general.version" = "SmartLanguage %@";
+"general.launch_at_login_error" = "SmartLanguage を「アプリケーション」に移動するか、ログイン項目で許可してください。";
 
 /* Document Language Auto-Detection & Memory */
 "menu.doc_remembered" = "%@ · 記憶済：%@";
@@ -171,11 +174,11 @@
 "menu.doc_active" = "%@";
 "menu.doc_redetect" = "この書類の言語を再検出";
 
-"doc.card_title" = "書類の言語";
-"doc.per_doc_memory_toggle" = "書類ごとに記憶";
-"doc.per_doc_memory_desc" = "Word・PowerPoint・Google Docs を個別に記憶します。";
-"doc.auto_detect_toggle" = "初回オープン時に本文から自動切替";
-"doc.auto_detect_desc" = "主言語を自動検出。二言語混在書類は維持します。";
+"doc.card_title" = "書類の自動認識";
+"doc.per_doc_memory_toggle" = "書類ごとに別々に入力ソースを記憶";
+"doc.per_doc_memory_desc" = "Word・PowerPoint・Google Docs の各ウィンドウごとに入力ソースを記憶します。";
+"doc.auto_detect_toggle" = "書類の内容に合わせて言語を自動選択";
+"doc.auto_detect_desc" = "初回オープン時に本文言語から自動で切り替えます。混在書類は現在のまま維持します。";
 "doc.apps_label" = "対象アプリ";
 "doc.app_word" = "Word";
 "doc.app_ppt" = "PowerPoint";
@@ -183,6 +186,7 @@
 "doc.threshold_label" = "主言語のしきい値";
 "doc.threshold_desc" = "主言語の割合 ≥ %d%% で自動切り替え";
 "doc.preferred_source_title" = "優先入力ソース";
+"doc.preferred_source_for_lang" = "「%@」と認識されたときの優先入力ソース";
 "doc.preferred_source_auto" = "自動";
 "doc.office_perm_title" = "Office オートメーション";
 "doc.office_perm_desc" = "Word / PowerPoint の本文を読み取ります";

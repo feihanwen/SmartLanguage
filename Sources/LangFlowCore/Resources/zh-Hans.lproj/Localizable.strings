@@ -11,19 +11,21 @@
 "menu.resume" = "恢复自动切换";
 "menu.launch_at_login" = "开机自启";
 "menu.settings" = "设置…";
-"menu.quit" = "退出 LangFlow";
+"menu.quit" = "退出 SmartLanguage";
 "menu.paused_tag" = "已暂停";
-"menu.status_tooltip" = "LangFlow — %@";
-"menu.status_tooltip_paused" = "LangFlow — 已暂停（%@）";
+"menu.status_tooltip" = "SmartLanguage — %@";
+"menu.status_tooltip_paused" = "SmartLanguage — 已暂停（%@）";
 
 /* Strategies */
 "strategy.fixed" = "指定语言";
 "strategy.remember_last" = "记忆上次";
 "strategy.ignore" = "忽略";
-"fallback.keep_current" = "保持当前";
-"fallback.fixed" = "固定语言";
-"fallback.remember_last" = "按应用记忆";
-"fallback.remember_last_desc" = "仅在输入或手动切换后记录离开语言。";
+"fallback.keep_current" = "保持当前不变";
+"fallback.keep_current_desc" = "切换应用或网页时不主动改变当前输入法。";
+"fallback.fixed" = "使用固定语言";
+"fallback.fixed_desc" = "进入未配置规则的应用或网页时切到指定输入法。";
+"fallback.remember_last" = "记住上次语言";
+"fallback.remember_last_desc" = "分别记住每个应用与网页上次使用的输入法，下次自动切回。";
 
 /* URL Match Modes */
 "url_mode.domain" = "域名";
@@ -31,7 +33,7 @@
 "url_mode.contains" = "包含";
 
 /* Settings Window & Sidebar */
-"settings.window_title" = "LangFlow 设置";
+"settings.window_title" = "SmartLanguage 设置";
 "tab.apps" = "应用";
 "tab.websites" = "网页";
 "tab.appearance" = "指示与外观";
@@ -79,22 +81,23 @@
 "appearance.notch_section" = "灵动刘海";
 "appearance.preview_hint" = "点击预览实机效果";
 "appearance.extras_section" = "快捷指示";
-"appearance.menubar_section" = "菜单栏";
+"appearance.menubar_section" = "菜单栏与系统提示";
 
 /* General Tab */
 "general.subtitle" = "启动、默认策略与智能切换";
 "general.startup_perm_title" = "启动与权限";
 "general.launch_at_login" = "开机自启";
-"general.launch_at_login_note" = "需从 LangFlow.app 运行";
-"general.fallback_title" = "默认策略";
+"general.launch_at_login_note" = "需从 SmartLanguage.app 运行";
+"general.fallback_title" = "默认行为";
+"general.fallback_unmatched_label" = "未设置规则的应用与网页";
 "general.fallback_default_source" = "默认输入法";
 "general.smart_switch_title" = "智能切换";
 "general.advanced_title" = "高级与诊断";
 "general.trigger_notch_title" = "触发与提示";
-"general.typing_trigger_toggle" = "首键打字自动切换";
-"general.typing_trigger_desc" = "切回应用后无需点击，直接打字即切换。";
-"general.hide_cursor_bubble_toggle" = "隐藏系统光标气泡";
-"general.hide_cursor_bubble_desc" = "关闭 macOS 原生光标旁的语言气泡。";
+"general.typing_trigger_toggle" = "切回窗口直接打字即切换";
+"general.typing_trigger_desc" = "无需先点输入框，按下第一个按键时立即切换（默认推荐开启）。";
+"general.hide_cursor_bubble_toggle" = "隐藏系统光标语言气泡";
+"general.hide_cursor_bubble_desc" = "关闭 macOS 光标旁的系统语言气泡；退出自动恢复（已打开的应用需重启生效）。";
 "general.deep_cursor_disable_title" = "深度禁用光标气泡";
 "general.deep_cursor_disable_status_on" = "已关闭（重启后生效）";
 "general.deep_cursor_disable_status_off" = "若系统仍残留气泡可强制关闭";
@@ -149,7 +152,7 @@
 "general.menubar_icon_desc" = "单色地球图标";
 "general.menubar_drag_hint" = "按住 ⌘ 可拖动菜单栏图标位置。";
 "general.hide_native_menubar_toggle" = "隐藏系统菜单栏语言图标";
-"general.hide_native_menubar_desc" = "自动改用 LangFlow 动态徽章。";
+"general.hide_native_menubar_desc" = "自动改用 SmartLanguage 语言简写显示，退出 SmartLanguage 后自动恢复。";
 "general.ime_compat_title" = "输入法兼容";
 "general.ime_compat_toggle" = "CJK / 第三方输入法兼容模式";
 "general.ime_compat_desc" = "解决切入中文后仍输出英文的问题。";
@@ -159,8 +162,8 @@
 "general.last_event" = "最近事件";
 "general.languages_count" = "%d 个输入源";
 "general.reveal_config" = "配置文件";
-"general.version" = "LangFlow %@";
-"general.launch_at_login_error" = "请先将 LangFlow 移至「应用程序」目录，或在「登录项」中允许后重试。";
+"general.version" = "SmartLanguage %@";
+"general.launch_at_login_error" = "请先将 SmartLanguage 移至「应用程序」目录，或在「登录项」中允许后重试。";
 
 /* Document Language Auto-Detection & Memory */
 "menu.doc_remembered" = "%@ · 已记住：%@";
@@ -171,11 +174,11 @@
 "menu.doc_active" = "%@";
 "menu.doc_redetect" = "重新检测此文档语言";
 
-"doc.card_title" = "文档语言";
-"doc.per_doc_memory_toggle" = "按文档独立记忆输入法";
-"doc.per_doc_memory_desc" = "Word、PPT 与 Google Docs 分窗口记忆。";
-"doc.auto_detect_toggle" = "首次打开按正文自动切换";
-"doc.auto_detect_desc" = "自动识别文档主语言，双语文档保持不变。";
+"doc.card_title" = "文档智能识别";
+"doc.per_doc_memory_toggle" = "不同文档分开记忆输入法";
+"doc.per_doc_memory_desc" = "Word、PowerPoint 和 Google Docs 的每个窗口各自记住输入法。";
+"doc.auto_detect_toggle" = "按文档内容自动匹配语言";
+"doc.auto_detect_desc" = "首次打开时根据正文语言自动切换；中英混排文档保持当前不变。";
 "doc.apps_label" = "生效应用";
 "doc.app_word" = "Word";
 "doc.app_ppt" = "PowerPoint";
@@ -183,6 +186,7 @@
 "doc.threshold_label" = "主语言阈值";
 "doc.threshold_desc" = "主语言占比 ≥ %d%% 时自动切换";
 "doc.preferred_source_title" = "首选输入法";
+"doc.preferred_source_for_lang" = "识别为「%@」时优先使用";
 "doc.preferred_source_auto" = "自动";
 "doc.office_perm_title" = "Office 自动化权限";
 "doc.office_perm_desc" = "用于读取 Word / PPT 正文语言";

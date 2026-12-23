@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+<img src="docs/images/hero-banner.jpg" alt="SmartLanguage" width="680" />
 
-# LangFlow
+# SmartLanguage
 
 **macOS 向けスマート入力ソース自動切替ツール**
 
@@ -45,25 +45,19 @@
 
 ## インストール
 
-**方法 1：ワンライナー（推奨・Homebrew 不要・Gatekeeper 回避）**
+**方法 1：ワンライナー（推奨・Gatekeeper 回避）**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**方法 2：Homebrew（Gatekeeper 回避）**
+**方法 2：手動ダウンロード**
 
-```bash
-brew install --cask feihanwen/tap/smartlanguage
-```
-
-**方法 3：手動ダウンロード**
-
-1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`LangFlow_v1.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
-2. `.dmg` を開き、`LangFlow.app` を「アプリケーション」へドラッグ。
+1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`SmartLanguage_v1.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
+2. `.dmg` を開き、`SmartLanguage.app` を「アプリケーション」へドラッグ。
 3. 初回起動時に警告が出る場合は、**右クリック → 開く**、または以下を実行：
    ```bash
-   xattr -cr /Applications/LangFlow.app
+   xattr -cr /Applications/SmartLanguage.app
    ```
 
 インストール後、「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を許可すれば利用開始できます。
@@ -72,7 +66,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 ## プライバシー
 
-100% ローカル動作。通信・テレメトリは一切ありません。設定は `~/Library/Application Support/LangFlow/` に保存されます。
+100% ローカル動作。通信・テレメトリは一切ありません。設定は `~/Library/Application Support/SmartLanguage/` に保存されます。
 
 ## ライセンス
 

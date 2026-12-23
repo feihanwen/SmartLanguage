@@ -2,9 +2,9 @@
 set -euo pipefail
 
 REPO="feihanwen/SmartLanguage"
-APP_NAME="LangFlow.app"
+APP_NAME="SmartLanguage.app"
 DEST="/Applications/$APP_NAME"
-FALLBACK_URL="https://github.com/$REPO/releases/download/v1.0/LangFlow_v1.0_arm64.dmg"
+FALLBACK_URL="https://github.com/$REPO/releases/download/v1.0/SmartLanguage_v1.0_arm64.dmg"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "❌ 仅支持 macOS / macOS only."
@@ -24,7 +24,7 @@ fi
 
 TMP_DIR="$(mktemp -d)"
 MOUNT_POINT="$TMP_DIR/mnt"
-DMG_PATH="$TMP_DIR/LangFlow.dmg"
+DMG_PATH="$TMP_DIR/SmartLanguage.dmg"
 
 cleanup() {
   if [[ -d "$MOUNT_POINT" ]]; then
@@ -36,7 +36,7 @@ trap cleanup EXIT
 
 echo "🔍 正在获取最新版本 / Finding latest release..."
 DMG_URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-  | grep -Eo 'https://[^"]*LangFlow_[^"]*_arm64\.dmg' \
+  | grep -Eo 'https://[^"]*SmartLanguage_[^"]*_arm64\.dmg' \
   | head -n 1 || true)"
 
 if [[ -z "$DMG_URL" ]]; then
@@ -55,6 +55,7 @@ if [[ ! -d "$MOUNT_POINT/$APP_NAME" ]]; then
   exit 1
 fi
 
+pkill -x SmartLanguage 2>/dev/null || true
 pkill -x LangFlow 2>/dev/null || true
 rm -rf "$DEST"
 ditto "$MOUNT_POINT/$APP_NAME" "$DEST"

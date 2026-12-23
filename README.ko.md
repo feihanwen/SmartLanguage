@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+<img src="docs/images/hero-banner.jpg" alt="SmartLanguage" width="680" />
 
-# LangFlow
+# SmartLanguage
 
 **macOS 스마트 입력 소스 자동 전환 도구**
 
@@ -45,25 +45,19 @@
 
 ## 설치
 
-**방법 1: 한 줄 명령어 (권장 — Homebrew 불필요, Gatekeeper 생략)**
+**방법 1: 한 줄 명령어 (권장 — Gatekeeper 생략)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**방법 2: Homebrew (Gatekeeper 생략)**
+**방법 2: 수동 다운로드**
 
-```bash
-brew install --cask feihanwen/tap/smartlanguage
-```
-
-**방법 3: 수동 다운로드**
-
-1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`LangFlow_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
-2. `.dmg`를 열고 `LangFlow.app`을 응용 프로그램 폴더로 드래그.
+1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`SmartLanguage_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
+2. `.dmg`를 열고 `SmartLanguage.app`을 응용 프로그램 폴더로 드래그.
 3. 첫 실행 시 차단되면 **우클릭 → 열기**, 또는 터미널에서 실행:
    ```bash
-   xattr -cr /Applications/LangFlow.app
+   xattr -cr /Applications/SmartLanguage.app
    ```
 
 설치 후 *시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용* 권한을 허용하면 바로 사용할 수 있습니다.
@@ -72,7 +66,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 ## 개인정보 보호
 
-100% 로컬에서 동작하며 네트워크 요청이나 텔레메트리가 없습니다. 설정은 `~/Library/Application Support/LangFlow/`에 저장됩니다.
+100% 로컬에서 동작하며 네트워크 요청이나 텔레메트리가 없습니다. 설정은 `~/Library/Application Support/SmartLanguage/`에 저장됩니다.
 
 ## 라이선스
 

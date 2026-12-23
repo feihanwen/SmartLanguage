@@ -5,7 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_DIR}"
 
-APP_NAME="LangFlow"
+APP_NAME="SmartLanguage"
+EXEC_NAME="LangFlow"
 DIST_DIR="${PROJECT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
@@ -21,7 +22,7 @@ echo "Building ${APP_NAME} (release)..."
 swift build -c release
 
 BIN_DIR="$(swift build -c release --show-bin-path)"
-EXECUTABLE_PATH="${BIN_DIR}/${APP_NAME}"
+EXECUTABLE_PATH="${BIN_DIR}/${EXEC_NAME}"
 RESOURCE_BUNDLE_PATH="${BIN_DIR}/LangFlow_LangFlowCore.bundle"
 
 if [[ ! -f "${EXECUTABLE_PATH}" ]]; then
@@ -50,7 +51,7 @@ cp -R "${PROJECT_DIR}/Sources/LangFlowCore/Resources/ko.lproj" "${RESOURCES_DIR}
 
 # Generate AppIcon.icns using native AppKit + iconutil (matches in-app sidebar icon)
 echo "Generating AppIcon.icns..."
-ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/LangFlow.iconset.XXXXXX")"
+ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/SmartLanguage.iconset.XXXXXX")"
 mv "${ICONSET_DIR}" "${ICONSET_DIR}.iconset"
 ICONSET_DIR="${ICONSET_DIR}.iconset"
 swift - "${ICONSET_DIR}" <<'SWIFT'
@@ -130,13 +131,13 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>LangFlow</string>
+    <string>SmartLanguage</string>
     <key>CFBundleExecutable</key>
-    <string>LangFlow</string>
+    <string>SmartLanguage</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.langflow.app</string>
+    <string>com.smartlanguage.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleLocalizations</key>
@@ -148,7 +149,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
         <string>ko</string>
     </array>
     <key>CFBundleName</key>
-    <string>LangFlow</string>
+    <string>SmartLanguage</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -160,7 +161,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>LangFlow reads active browser tabs and document context (Word, PowerPoint, Google Docs) to switch your input method automatically.</string>
+    <string>SmartLanguage reads active browser tabs and document context (Word, PowerPoint, Google Docs) to switch your input method automatically.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

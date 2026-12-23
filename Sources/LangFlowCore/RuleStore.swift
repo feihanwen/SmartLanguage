@@ -11,7 +11,12 @@ public final class RuleStore: Sendable {
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
-            let baseDir = appSupport.appendingPathComponent("LangFlow", isDirectory: true)
+            let baseDir = appSupport.appendingPathComponent("SmartLanguage", isDirectory: true)
+            let legacyDir = appSupport.appendingPathComponent("LangFlow", isDirectory: true)
+            if !FileManager.default.fileExists(atPath: baseDir.path),
+               FileManager.default.fileExists(atPath: legacyDir.path) {
+                try? FileManager.default.copyItem(at: legacyDir, to: baseDir)
+            }
             self.configURL = baseDir.appendingPathComponent("config.json", isDirectory: false)
             self.memoryURL = memoryURL ?? baseDir.appendingPathComponent("memory.json", isDirectory: false)
         }

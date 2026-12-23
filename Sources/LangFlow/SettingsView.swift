@@ -122,7 +122,7 @@ private struct SettingsSidebar: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("LangFlow")
+                    Text("SmartLanguage")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.primary)
 
@@ -827,6 +827,7 @@ private struct AppearanceSettingsPane: View {
                 SettingsGroup(title: L10n.tr("appearance.notch_section")) {
                     SettingsToggleRow(
                         title: L10n.tr("general.notch_hud_toggle"),
+                        subtitle: L10n.tr("general.notch_hud_desc"),
                         isOn: Binding(
                             get: { notch.isEnabled },
                             set: { enabled in
@@ -904,29 +905,29 @@ private struct AppearanceSettingsPane: View {
                             .frame(width: 196)
                         }
 
-                        InsetDivider()
+                        if notch.style == .classicWings {
+                            InsetDivider()
 
-                        SettingsControlRow(title: L10n.tr("general.notch_side_label")) {
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { notch.side },
-                                    set: { side in
-                                        var copy = notch
-                                        copy.side = side
-                                        coordinator.updateNotchHUDSettings(copy, preview: true)
-                                    }
-                                )
-                            ) {
-                                Text(L10n.tr("general.notch_side_left")).tag(NotchDisplaySide.left)
-                                Text(L10n.tr("general.notch_side_both")).tag(NotchDisplaySide.both)
-                                Text(L10n.tr("general.notch_side_right")).tag(NotchDisplaySide.right)
+                            SettingsControlRow(title: L10n.tr("general.notch_side_label")) {
+                                Picker(
+                                    "",
+                                    selection: Binding(
+                                        get: { notch.side },
+                                        set: { side in
+                                            var copy = notch
+                                            copy.side = side
+                                            coordinator.updateNotchHUDSettings(copy, preview: true)
+                                        }
+                                    )
+                                ) {
+                                    Text(L10n.tr("general.notch_side_left")).tag(NotchDisplaySide.left)
+                                    Text(L10n.tr("general.notch_side_both")).tag(NotchDisplaySide.both)
+                                    Text(L10n.tr("general.notch_side_right")).tag(NotchDisplaySide.right)
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 196)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 196)
-                            .disabled(notch.style != .classicWings)
-                            .opacity(notch.style == .classicWings ? 1.0 : 0.38)
                         }
 
                         if !inputSourceManager.availableInputSources.isEmpty {
@@ -1011,18 +1012,31 @@ private struct AppearanceSettingsPane: View {
 
                     SettingsToggleRow(
                         title: L10n.tr("general.hide_native_menubar_toggle"),
+                        subtitle: L10n.tr("general.hide_native_menubar_desc"),
                         isOn: Binding(
                             get: { coordinator.isNativeMenuBarIndicatorHidden },
                             set: { coordinator.setHideNativeMenuBarInputIndicator($0) }
                         )
                     )
                     .help(L10n.tr("general.menubar_drag_hint"))
+
+                    InsetDivider()
+
+                    SettingsToggleRow(
+                        title: L10n.tr("general.hide_cursor_bubble_toggle"),
+                        subtitle: L10n.tr("general.hide_cursor_bubble_desc"),
+                        isOn: Binding(
+                            get: { coordinator.config.hideSystemCursorIndicator },
+                            set: { coordinator.setHideSystemCursorIndicator($0) }
+                        )
+                    )
                 }
 
                 // Group 3: Extras (Peek Shortcut & Floating Corner Badge)
                 SettingsGroup(title: L10n.tr("appearance.extras_section")) {
                     SettingsToggleRow(
                         title: L10n.tr("general.peek_shortcut_toggle"),
+                        subtitle: L10n.tr("general.peek_shortcut_desc"),
                         isOn: Binding(
                             get: { coordinator.config.peekShortcut.isEnabled },
                             set: { enabled in
@@ -1062,6 +1076,7 @@ private struct AppearanceSettingsPane: View {
 
                     SettingsToggleRow(
                         title: L10n.tr("general.floating_indicator_toggle"),
+                        subtitle: L10n.tr("general.floating_indicator_desc"),
                         isOn: Binding(
                             get: { coordinator.config.floatingIndicator.isEnabled },
                             set: { enabled in
@@ -1910,18 +1925,25 @@ private struct GeneralSettingsPane: View {
                     .padding(.vertical, 10)
                 }
 
-                // Group 2: Fallback Strategy
+                // Group 2: Default Behavior
                 SettingsGroup(title: L10n.tr("general.fallback_title")) {
-                    HStack(spacing: 10) {
+                    SettingsControlRow(
+                        title: L10n.tr("general.fallback_unmatched_label"),
+                        subtitle: fallbackDescription
+                    ) {
                         Picker("", selection: fallbackKindBinding) {
+                            Text(L10n.tr("fallback.remember_last")).tag(FallbackKind.rememberLast)
                             Text(L10n.tr("fallback.keep_current")).tag(FallbackKind.keepCurrent)
                             Text(L10n.tr("fallback.fixed")).tag(FallbackKind.fixed)
-                            Text(L10n.tr("fallback.remember_last")).tag(FallbackKind.rememberLast)
                         }
                         .labelsHidden()
-                        .frame(width: 150)
+                        .frame(width: 155)
+                    }
 
-                        if case .fixed(let id) = coordinator.config.fallbackStrategy {
+                    if case .fixed(let id) = coordinator.config.fallbackStrategy {
+                        InsetDivider()
+
+                        SettingsControlRow(title: L10n.tr("general.fallback_default_source")) {
                             Picker(
                                 "",
                                 selection: Binding(
@@ -1939,36 +1961,11 @@ private struct GeneralSettingsPane: View {
                             .labelsHidden()
                             .frame(maxWidth: 210)
                         }
-
-                        Spacer()
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
 
-                // Group 3: Smart Switching & Document Language
-                SettingsGroup(title: L10n.tr("general.smart_switch_title")) {
-                    SettingsToggleRow(
-                        title: L10n.tr("general.typing_trigger_toggle"),
-                        subtitle: L10n.tr("general.typing_trigger_desc"),
-                        isOn: Binding(
-                            get: { coordinator.config.typingKeyTriggerEnabled },
-                            set: { coordinator.setTypingKeyTriggerEnabled($0) }
-                        )
-                    )
-
-                    InsetDivider()
-
-                    SettingsToggleRow(
-                        title: L10n.tr("general.hide_cursor_bubble_toggle"),
-                        isOn: Binding(
-                            get: { coordinator.config.hideSystemCursorIndicator },
-                            set: { coordinator.setHideSystemCursorIndicator($0) }
-                        )
-                    )
-
-                    InsetDivider()
-
+                // Group 3: Document Intelligence
+                SettingsGroup(title: L10n.tr("doc.card_title")) {
                     SettingsToggleRow(
                         title: L10n.tr("doc.per_doc_memory_toggle"),
                         subtitle: L10n.tr("doc.per_doc_memory_desc"),
@@ -1986,6 +1983,7 @@ private struct GeneralSettingsPane: View {
 
                     SettingsToggleRow(
                         title: L10n.tr("doc.auto_detect_toggle"),
+                        subtitle: L10n.tr("doc.auto_detect_desc"),
                         isOn: Binding(
                             get: { docSettings.autoDetectEnabled },
                             set: { value in
@@ -1996,110 +1994,42 @@ private struct GeneralSettingsPane: View {
                         )
                     )
 
-                    if docSettings.autoDetectEnabled {
+                    if docSettings.autoDetectEnabled && !groupedLanguages.isEmpty {
                         InsetDivider()
 
-                        SettingsControlRow(title: L10n.tr("doc.apps_label")) {
-                            HStack(spacing: 12) {
-                                Toggle(
-                                    L10n.tr("doc.app_word"),
-                                    isOn: Binding(
-                                        get: { docSettings.enableWord },
-                                        set: { value in
-                                            var copy = docSettings
-                                            copy.enableWord = value
-                                            coordinator.updateDocumentLanguageSettings(copy)
-                                        }
-                                    )
+                        ForEach(Array(groupedLanguages.enumerated()), id: \.element.languageCode) { index, group in
+                            SettingsControlRow(
+                                title: L10n.tr(
+                                    "doc.preferred_source_for_lang",
+                                    LanguageInputSourceMapper.displayName(forLanguageCode: group.languageCode)
                                 )
-                                .font(.system(size: 12))
-
-                                Toggle(
-                                    L10n.tr("doc.app_ppt"),
-                                    isOn: Binding(
-                                        get: { docSettings.enablePowerPoint },
-                                        set: { value in
+                            ) {
+                                Picker(
+                                    "",
+                                    selection: Binding(
+                                        get: { docSettings.languageInputSourceOverrides[group.languageCode] ?? "" },
+                                        set: { newValue in
                                             var copy = docSettings
-                                            copy.enablePowerPoint = value
-                                            coordinator.updateDocumentLanguageSettings(copy)
-                                        }
-                                    )
-                                )
-                                .font(.system(size: 12))
-
-                                Toggle(
-                                    L10n.tr("doc.app_gdocs"),
-                                    isOn: Binding(
-                                        get: { docSettings.enableGoogleDocs },
-                                        set: { value in
-                                            var copy = docSettings
-                                            copy.enableGoogleDocs = value
-                                            coordinator.updateDocumentLanguageSettings(copy)
-                                        }
-                                    )
-                                )
-                                .font(.system(size: 12))
-                            }
-                        }
-
-                        InsetDivider()
-
-                        SettingsControlRow(title: L10n.tr("doc.threshold_label")) {
-                            HStack(spacing: 8) {
-                                Slider(
-                                    value: Binding(
-                                        get: { docSettings.bilingualThreshold },
-                                        set: { value in
-                                            var copy = docSettings
-                                            copy.bilingualThreshold = value
-                                            coordinator.updateDocumentLanguageSettings(copy)
-                                        }
-                                    ),
-                                    in: 0.60...0.85,
-                                    step: 0.05
-                                )
-                                .frame(width: 140)
-                                Text("\(Int((docSettings.bilingualThreshold * 100).rounded()))%")
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 34, alignment: .trailing)
-                            }
-                        }
-
-                        if !groupedLanguages.isEmpty {
-                            InsetDivider()
-
-                            ForEach(Array(groupedLanguages.enumerated()), id: \.element.languageCode) { index, group in
-                                SettingsControlRow(
-                                    title: "\(L10n.tr("doc.preferred_source_title")) · \(LanguageInputSourceMapper.displayName(forLanguageCode: group.languageCode))"
-                                ) {
-                                    Picker(
-                                        "",
-                                        selection: Binding(
-                                            get: { docSettings.languageInputSourceOverrides[group.languageCode] ?? "" },
-                                            set: { newValue in
-                                                var copy = docSettings
-                                                if newValue.isEmpty {
-                                                    copy.languageInputSourceOverrides.removeValue(forKey: group.languageCode)
-                                                } else {
-                                                    copy.languageInputSourceOverrides[group.languageCode] = newValue
-                                                }
-                                                coordinator.updateDocumentLanguageSettings(copy)
+                                            if newValue.isEmpty {
+                                                copy.languageInputSourceOverrides.removeValue(forKey: group.languageCode)
+                                            } else {
+                                                copy.languageInputSourceOverrides[group.languageCode] = newValue
                                             }
-                                        )
-                                    ) {
-                                        Text(L10n.tr("doc.preferred_source_auto")).tag("")
-                                        ForEach(group.sources) { source in
-                                            Text("[\(source.shortBadge)] \(source.localizedName)").tag(source.id)
+                                            coordinator.updateDocumentLanguageSettings(copy)
                                         }
+                                    )
+                                ) {
+                                    Text(L10n.tr("doc.preferred_source_auto")).tag("")
+                                    ForEach(group.sources) { source in
+                                        Text("[\(source.shortBadge)] \(source.localizedName)").tag(source.id)
                                     }
-                                    .labelsHidden()
-                                    .frame(width: 175)
                                 }
+                                .labelsHidden()
+                                .frame(width: 175)
+                            }
 
-                                if index < groupedLanguages.count - 1 {
-                                    InsetDivider()
-                                }
+                            if index < groupedLanguages.count - 1 {
+                                InsetDivider()
                             }
                         }
                     }
@@ -2112,6 +2042,17 @@ private struct GeneralSettingsPane: View {
                             InsetDivider()
 
                             SettingsToggleRow(
+                                title: L10n.tr("general.typing_trigger_toggle"),
+                                subtitle: L10n.tr("general.typing_trigger_desc"),
+                                isOn: Binding(
+                                    get: { coordinator.config.typingKeyTriggerEnabled },
+                                    set: { coordinator.setTypingKeyTriggerEnabled($0) }
+                                )
+                            )
+
+                            InsetDivider()
+
+                            SettingsToggleRow(
                                 title: L10n.tr("general.ime_compat_toggle"),
                                 subtitle: L10n.tr("general.ime_compat_desc"),
                                 isOn: Binding(
@@ -2120,51 +2061,46 @@ private struct GeneralSettingsPane: View {
                                 )
                             )
 
-                            InsetDivider()
+                            if coordinator.isDeepCursorIndicatorDisabled || deepCursorMessage != nil {
+                                InsetDivider()
 
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(L10n.tr("general.deep_cursor_disable_title"))
-                                        .font(.system(size: 13))
-                                    Text(
-                                        deepCursorMessage ?? L10n.tr(
-                                            coordinator.isDeepCursorIndicatorDisabled
-                                                ? "general.deep_cursor_disable_status_on"
-                                                : "general.deep_cursor_disable_status_off"
-                                        )
-                                    )
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button(
-                                    coordinator.isDeepCursorIndicatorDisabled
-                                        ? L10n.tr("general.deep_cursor_restore_btn")
-                                        : L10n.tr("general.deep_cursor_disable_btn")
-                                ) {
-                                    let targetDisabled = !coordinator.isDeepCursorIndicatorDisabled
-                                    isUpdatingDeepCursor = true
-                                    Task {
-                                        let ok = await coordinator.setDeepCursorIndicatorDisabled(targetDisabled)
-                                        isUpdatingDeepCursor = false
-                                        if ok {
-                                            deepCursorMessage = L10n.tr(
-                                                targetDisabled
-                                                    ? "general.deep_cursor_applied_msg"
-                                                    : "general.deep_cursor_restored_msg"
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(L10n.tr("general.deep_cursor_disable_title"))
+                                            .font(.system(size: 13))
+                                        Text(
+                                            deepCursorMessage ?? L10n.tr(
+                                                coordinator.isDeepCursorIndicatorDisabled
+                                                    ? "general.deep_cursor_disable_status_on"
+                                                    : "general.deep_cursor_disable_status_off"
                                             )
-                                        } else {
-                                            deepCursorMessage = L10n.tr("general.deep_cursor_cancelled_msg")
+                                        )
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if coordinator.isDeepCursorIndicatorDisabled {
+                                        Button(L10n.tr("general.deep_cursor_restore_btn")) {
+                                            isUpdatingDeepCursor = true
+                                            Task {
+                                                let ok = await coordinator.setDeepCursorIndicatorDisabled(false)
+                                                isUpdatingDeepCursor = false
+                                                deepCursorMessage = L10n.tr(
+                                                    ok
+                                                        ? "general.deep_cursor_restored_msg"
+                                                        : "general.deep_cursor_cancelled_msg"
+                                                )
+                                            }
                                         }
+                                        .controlSize(.small)
+                                        .disabled(isUpdatingDeepCursor)
                                     }
                                 }
-                                .controlSize(.small)
-                                .disabled(isUpdatingDeepCursor)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
 
-                            if docSettings.autoDetectEnabled && (docSettings.enableWord || docSettings.enablePowerPoint) {
+                            if docSettings.autoDetectEnabled {
                                 InsetDivider()
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
@@ -2184,13 +2120,13 @@ private struct GeneralSettingsPane: View {
                                 .padding(.vertical, 10)
                             }
 
-                            if docSettings.autoDetectEnabled && docSettings.enableGoogleDocs {
+                            if docSettings.autoDetectEnabled && coordinator.browserJavaScriptHintVisible {
                                 InsetDivider()
                                 HStack(spacing: 8) {
-                                    Image(systemName: coordinator.browserJavaScriptHintVisible ? "exclamationmark.triangle.fill" : "info.circle")
+                                    Image(systemName: "exclamationmark.triangle.fill")
                                         .font(.system(size: 12))
-                                        .foregroundStyle(coordinator.browserJavaScriptHintVisible ? .orange : .secondary)
-                                    Text(L10n.tr(coordinator.browserJavaScriptHintVisible ? "doc.gdocs_js_blocked_desc" : "doc.gdocs_js_tip_desc"))
+                                        .foregroundStyle(.orange)
+                                    Text(L10n.tr("doc.gdocs_js_blocked_desc"))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -2282,6 +2218,14 @@ private struct GeneralSettingsPane: View {
             coordinator.refreshCursorIndicatorStatus()
             coordinator.inputSourceManager.reloadAvailableSources()
             permissionManager.refreshStatus()
+        }
+    }
+
+    private var fallbackDescription: String {
+        switch coordinator.config.fallbackStrategy {
+        case .keepCurrent: return L10n.tr("fallback.keep_current_desc")
+        case .fixed: return L10n.tr("fallback.fixed_desc")
+        case .rememberLast: return L10n.tr("fallback.remember_last_desc")
         }
     }
 
@@ -2615,13 +2559,21 @@ private struct SettingsToggleRow: View {
 
 private struct SettingsControlRow<Control: View>: View {
     let title: String
+    var subtitle: String? = nil
     @ViewBuilder let control: () -> Control
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             control()
         }

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+<img src="docs/images/hero-banner.jpg" alt="SmartLanguage" width="680" />
 
-# LangFlow
+# SmartLanguage
 
 **macOS 智能输入法自动切换工具**
 
@@ -45,25 +45,19 @@
 
 ## 安装
 
-**方式一：一行命令安装（推荐，免右键拦截，无需 Homebrew）**
+**方式一：一行命令安装（推荐，免右键拦截）**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**方式二：Homebrew（免右键拦截）**
+**方式二：手动下载**
 
-```bash
-brew install --cask feihanwen/tap/smartlanguage
-```
-
-**方式三：手动下载**
-
-1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下载 **`LangFlow_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
-2. 打开 `.dmg`，将 `LangFlow.app` 拖入「应用程序」。
-3. 首次打开若被拦截，**右键 `LangFlow.app` → 打开**，或执行：
+1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下载 **`SmartLanguage_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+2. 打开 `.dmg`，将 `SmartLanguage.app` 拖入「应用程序」。
+3. 首次打开若被拦截，**右键 `SmartLanguage.app` → 打开**，或执行：
    ```bash
-   xattr -cr /Applications/LangFlow.app
+   xattr -cr /Applications/SmartLanguage.app
    ```
 
 安装后，在「系统设置 → 隐私与安全性 → 辅助功能」中授予权限即可使用。
@@ -72,7 +66,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 ## 隐私
 
-100% 本地运行，无联网、无遥测。所有规则和记忆仅保存在 `~/Library/Application Support/LangFlow/`。
+100% 本地运行，无联网、无遥测。所有规则和记忆仅保存在 `~/Library/Application Support/SmartLanguage/`。
 
 ## 开源协议
 

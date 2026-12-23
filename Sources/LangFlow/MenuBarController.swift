@@ -15,7 +15,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public init(coordinator: SwitchCoordinator, openSettingsAction: @escaping () -> Void) {
         self.coordinator = coordinator
         self.openSettingsAction = openSettingsAction
-        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.statusItem.autosaveName = "com.langflow.statusItem"
         self.statusItem.behavior = []
         self.menu = NSMenu()
@@ -55,7 +55,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         let currentSource = coordinator.inputSourceManager.currentInputSource
         let badge = currentSource?.shortBadge ?? "LF"
-        let fullName = currentSource?.localizedName ?? "LangFlow"
+        let fullName = currentSource?.localizedName ?? "SmartLanguage"
         let isPaused = coordinator.isPaused
         let style = coordinator.config.menuBarStyle
 
@@ -75,10 +75,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             button.imagePosition = .imageOnly
 
         case .minimalIcon:
-            statusItem.length = NSStatusItem.squareLength
+            statusItem.length = NSStatusItem.variableLength
             let symbolName = isPaused ? "pause.circle" : "globe"
             let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LangFlow")?
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "SmartLanguage")?
                 .withSymbolConfiguration(config)
             image?.isTemplate = true
             button.image = image

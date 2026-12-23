@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.jpg" alt="LangFlow" width="680" />
+<img src="docs/images/hero-banner.jpg" alt="SmartLanguage" width="680" />
 
-# LangFlow
+# SmartLanguage
 
 **Smart Input Method Switcher for macOS**
 
@@ -45,25 +45,19 @@ Auto-switch keyboard input source by app, website, and document language — wit
 
 ## Install
 
-**Option 1: One-line command (Recommended — no Homebrew needed, skips Gatekeeper)**
+**Option 1: One-line command (Recommended — skips Gatekeeper)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**Option 2: Homebrew (skips Gatekeeper)**
+**Option 2: Manual DMG**
 
-```bash
-brew install --cask feihanwen/tap/smartlanguage
-```
-
-**Option 3: Manual DMG**
-
-1. Download **`LangFlow_v1.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) (macOS 14.0+, Apple Silicon).
-2. Drag `LangFlow.app` into `/Applications`.
-3. If macOS blocks the first launch, **right-click `LangFlow.app` → Open**, or run:
+1. Download **`SmartLanguage_v1.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) (macOS 14.0+, Apple Silicon).
+2. Drag `SmartLanguage.app` into `/Applications`.
+3. If macOS blocks the first launch, **right-click `SmartLanguage.app` → Open**, or run:
    ```bash
-   xattr -cr /Applications/LangFlow.app
+   xattr -cr /Applications/SmartLanguage.app
    ```
 
 After installing, grant **Accessibility** permission in *System Settings → Privacy & Security*.
@@ -72,7 +66,7 @@ After installing, grant **Accessibility** permission in *System Settings → Pri
 
 ## Privacy
 
-100% local. Zero telemetry, zero network requests. Config lives in `~/Library/Application Support/LangFlow/`.
+100% local. Zero telemetry, zero network requests. Config lives in `~/Library/Application Support/SmartLanguage/`.
 
 ## License
 

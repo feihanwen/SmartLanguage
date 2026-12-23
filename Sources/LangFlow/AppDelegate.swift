@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 @MainActor
@@ -7,6 +8,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var settingsWindowController: SettingsWindowController?
     private var activityToken: NSObjectProtocol?
+    private var terminationSignalSources: [DispatchSourceSignal] = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         // Single-instance guard
@@ -22,7 +24,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // Prevent macOS App Nap from throttling background event monitors and notifications
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "LangFlow input focus monitoring and HUD"
+            reason: "SmartLanguage input focus monitoring and HUD"
         )
 
         // Menu-bar-only app (no Dock icon)
@@ -38,12 +40,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
         self.settingsWindowController = settingsController
         self.menuBarController = menuBarController
+        installTerminationSignalHandlers()
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        coordinator?.prepareForTermination()
         if let token = activityToken {
             ProcessInfo.processInfo.endActivity(token)
             activityToken = nil
+        }
+    }
+
+    private func installTerminationSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.coordinator?.prepareForTermination()
+                    if let token = self?.activityToken {
+                        ProcessInfo.processInfo.endActivity(token)
+                        self?.activityToken = nil
+                    }
+                    Darwin.exit(0)
+                }
+            }
+            source.resume()
+            terminationSignalSources.append(source)
         }
     }
 
@@ -58,7 +81,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit LangFlow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit SmartLanguage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 

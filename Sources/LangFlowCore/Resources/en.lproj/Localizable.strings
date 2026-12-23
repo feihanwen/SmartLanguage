@@ -11,19 +11,21 @@
 "menu.resume" = "Resume Auto-Switch";
 "menu.launch_at_login" = "Launch at Login";
 "menu.settings" = "Settings…";
-"menu.quit" = "Quit LangFlow";
+"menu.quit" = "Quit SmartLanguage";
 "menu.paused_tag" = "Paused";
-"menu.status_tooltip" = "LangFlow — %@";
-"menu.status_tooltip_paused" = "LangFlow — Paused (%@)";
+"menu.status_tooltip" = "SmartLanguage — %@";
+"menu.status_tooltip_paused" = "SmartLanguage — Paused (%@)";
 
 /* Strategies */
 "strategy.fixed" = "Fixed";
 "strategy.remember_last" = "Remember";
 "strategy.ignore" = "Ignore";
 "fallback.keep_current" = "Keep Current";
+"fallback.keep_current_desc" = "Does not change the active input source when switching apps or sites.";
 "fallback.fixed" = "Fixed Language";
-"fallback.remember_last" = "Remember per App";
-"fallback.remember_last_desc" = "Records leaving language after typing or manual switch.";
+"fallback.fixed_desc" = "Switches unmatched apps and websites to the chosen input source.";
+"fallback.remember_last" = "Remember Last Used";
+"fallback.remember_last_desc" = "Remembers the last input source used per app or website and restores it next time.";
 
 /* URL Match Modes */
 "url_mode.domain" = "Domain";
@@ -31,7 +33,7 @@
 "url_mode.contains" = "Contains";
 
 /* Settings Window & Sidebar */
-"settings.window_title" = "LangFlow Settings";
+"settings.window_title" = "SmartLanguage Settings";
 "tab.apps" = "Apps";
 "tab.websites" = "Websites";
 "tab.appearance" = "Appearance";
@@ -79,22 +81,23 @@
 "appearance.notch_section" = "Notch Indicator";
 "appearance.preview_hint" = "Click to preview on notch";
 "appearance.extras_section" = "Quick Indicators";
-"appearance.menubar_section" = "Menu Bar";
+"appearance.menubar_section" = "Menu Bar & System Indicators";
 
 /* General Tab */
 "general.subtitle" = "Startup, fallback, and smart switching";
 "general.startup_perm_title" = "Startup & Permissions";
 "general.launch_at_login" = "Launch at Login";
-"general.launch_at_login_note" = "Requires packaged LangFlow.app";
-"general.fallback_title" = "Default Fallback";
+"general.launch_at_login_note" = "Requires packaged SmartLanguage.app";
+"general.fallback_title" = "Default Behavior";
+"general.fallback_unmatched_label" = "Unmatched Apps & Websites";
 "general.fallback_default_source" = "Default Input Source";
 "general.smart_switch_title" = "Smart Switching";
 "general.advanced_title" = "Advanced & Diagnostics";
 "general.trigger_notch_title" = "Triggers & Indicators";
 "general.typing_trigger_toggle" = "Switch on First Keystroke";
-"general.typing_trigger_desc" = "Switches on first typed key without clicking.";
+"general.typing_trigger_desc" = "Switches on the first key pressed without clicking an input field (recommended on).";
 "general.hide_cursor_bubble_toggle" = "Hide System Cursor Bubble";
-"general.hide_cursor_bubble_desc" = "Hides macOS native cursor language popover.";
+"general.hide_cursor_bubble_desc" = "Hides the macOS cursor language bubble; auto-restores on quit (reopen running apps to refresh).";
 "general.deep_cursor_disable_title" = "Deep Disable Cursor Bubble";
 "general.deep_cursor_disable_status_on" = "Disabled (reboot to apply)";
 "general.deep_cursor_disable_status_off" = "Force disable if bubble still appears";
@@ -149,7 +152,7 @@
 "general.menubar_icon_desc" = "Monochrome globe";
 "general.menubar_drag_hint" = "Hold ⌘ to drag and pin menu bar position.";
 "general.hide_native_menubar_toggle" = "Hide Native Menu Bar Indicator";
-"general.hide_native_menubar_desc" = "Uses LangFlow dynamic badge automatically.";
+"general.hide_native_menubar_desc" = "Uses SmartLanguage language badge automatically. Automatically restored when SmartLanguage quits.";
 "general.ime_compat_title" = "IME Compatibility";
 "general.ime_compat_toggle" = "Enhanced CJK / IME Mode";
 "general.ime_compat_desc" = "Prevents Latin output after switching to IME.";
@@ -159,8 +162,8 @@
 "general.last_event" = "Last event";
 "general.languages_count" = "%d sources";
 "general.reveal_config" = "Config File";
-"general.version" = "LangFlow %@";
-"general.launch_at_login_error" = "Move LangFlow to Applications or approve it in Login Items.";
+"general.version" = "SmartLanguage %@";
+"general.launch_at_login_error" = "Move SmartLanguage to Applications or approve it in Login Items.";
 
 /* Document Language Auto-Detection & Memory */
 "menu.doc_remembered" = "%@ · Remembered: %@";
@@ -171,11 +174,11 @@
 "menu.doc_active" = "%@";
 "menu.doc_redetect" = "Re-detect Document Language";
 
-"doc.card_title" = "Document Language";
+"doc.card_title" = "Document Intelligence";
 "doc.per_doc_memory_toggle" = "Remember per Document";
-"doc.per_doc_memory_desc" = "Tracks Word, PowerPoint, and Google Docs separately.";
-"doc.auto_detect_toggle" = "Auto-Detect on First Open";
-"doc.auto_detect_desc" = "Detects primary language; skips bilingual docs.";
+"doc.per_doc_memory_desc" = "Keeps separate input source memory for each Word, PowerPoint, and Google Docs window.";
+"doc.auto_detect_toggle" = "Auto-Match Document Language";
+"doc.auto_detect_desc" = "Detects primary language on first open; skips mixed bilingual documents.";
 "doc.apps_label" = "Apps";
 "doc.app_word" = "Word";
 "doc.app_ppt" = "PowerPoint";
@@ -183,6 +186,7 @@
 "doc.threshold_label" = "Dominance Threshold";
 "doc.threshold_desc" = "Switches when dominant language ≥ %d%%";
 "doc.preferred_source_title" = "Preferred Input Method";
+"doc.preferred_source_for_lang" = "Preferred %@ input method";
 "doc.preferred_source_auto" = "Auto";
 "doc.office_perm_title" = "Office Automation";
 "doc.office_perm_desc" = "Reads Word / PowerPoint text";
