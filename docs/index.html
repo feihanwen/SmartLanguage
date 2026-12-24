@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartLanguage — Native macOS Input Source Switcher</title>
+  <meta name="description" content="Lightweight, open-source macOS input source switcher in native Swift (~23 MB RAM, 0.1% CPU, 0% GPU). Auto-switch by app, URL, and document language with a transient Notch HUD." />
+  <link rel="icon" type="image/png" href="images/app-icon.png" />
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: #11131a;
+      --surface-2: #171a24;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f3f5f8;
+      --muted: #98a2b3;
+      --blue: #2f8fff;
+      --green: #30d158;
+      --amber: #ffb340;
+      --purple: #a78bfa;
+      --accent: #2f8fff;
+      --radius: 18px;
+      --max: 1080px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Subtle ambient top glow */
+    .ambient {
+      position: fixed;
+      inset: -120px 0 auto 0;
+      height: 520px;
+      background:
+        radial-gradient(60% 55% at 50% 0%, rgba(47, 143, 255, 0.16), transparent 70%),
+        radial-gradient(35% 40% at 20% 20%, rgba(48, 209, 88, 0.06), transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Navbar */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      background: rgba(8, 9, 12, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      transition: color 0.15s;
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .lang-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .lang-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 78px 0 46px;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #c8dcf8;
+      background: rgba(47, 143, 255, 0.1);
+      border: 1px solid rgba(47, 143, 255, 0.25);
+      padding: 5px 13px;
+      border-radius: 999px;
+      margin-bottom: 22px;
+    }
+
+    .eyebrow-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    h1 {
+      font-size: clamp(36px, 6vw, 60px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      max-width: 820px;
+      margin: 0 auto 18px;
+      background: linear-gradient(180deg, #ffffff 0%, #b7c0ce 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: clamp(16px, 2vw, 19px);
+      color: var(--muted);
+      max-width: 640px;
+      margin: 0 auto 30px;
+    }
+
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 42px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 22px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 0.15s, background 0.15s, border-color 0.15s;
+      cursor: pointer;
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--blue);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 10px 28px rgba(47, 143, 255, 0.28);
+    }
+
+    .btn-primary:hover { background: #4199ff; }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+    }
+
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+
+    /* Interactive Notch Preview */
+    .notch-demo {
+      max-width: 720px;
+      margin: 0 auto 36px;
+      background: linear-gradient(180deg, #161a24 0%, #0f1219 100%);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 0 20px 22px;
+      box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+
+    .notch-screen-top {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      height: 58px;
+      position: relative;
+      margin-bottom: 10px;
+    }
+
+    .notch-shell {
+      height: 36px;
+      min-width: 142px;
+      background: #000;
+      border-radius: 0 0 18px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+      position: relative;
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    .notch-shell.active {
+      min-width: 244px;
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
+        0 8px 30px color-mix(in srgb, var(--accent) 32%, transparent);
+    }
+
+    .notch-shell.style-blade.active {
+      box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 60%, transparent);
+      border-bottom: 2px solid var(--accent);
+    }
+
+    .notch-shell.style-glass.active {
+      background: rgba(18, 22, 32, 0.72);
+      backdrop-filter: blur(14px);
+    }
+
+    .notch-camera {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #2a3448, #07090d);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    .notch-badge {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--accent);
+      opacity: 0;
+      transform: scale(0.86);
+      transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .notch-label {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.78);
+      opacity: 0;
+      transform: translateX(6px);
+      transition: opacity 0.22s ease, transform 0.28s ease;
+      white-space: nowrap;
+    }
+
+    .notch-shell.active .notch-badge,
+    .notch-shell.active .notch-label {
+      opacity: 1;
+      transform: scale(1) translateX(0);
+    }
+
+    .demo-caption {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .demo-controls {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
+    }
+
+    .chip:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: var(--border-strong);
+    }
+
+    .chip.selected {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: var(--accent);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    /* Stats Strip */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 0 auto 74px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 16px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Features */
+    section { padding: 48px 0; }
+
+    .section-head {
+      text-align: center;
+      max-width: 620px;
+      margin: 0 auto 44px;
+    }
+
+    .section-head h2 {
+      font-size: clamp(26px, 3.6vw, 36px);
+      letter-spacing: -0.025em;
+      margin-bottom: 10px;
+    }
+
+    .section-head p {
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .feature-grid {
+      display: grid;
+      gap: 24px;
+    }
+
+    .feature-card {
+      display: grid;
+      grid-template-columns: 1fr 1.12fr;
+      gap: 32px;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+    }
+
+    .feature-card.reverse {
+      grid-template-columns: 1.12fr 1fr;
+    }
+
+    .feature-card.reverse .feature-media { order: -1; }
+
+    .feature-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+      margin-bottom: 10px;
+    }
+
+    .feature-copy h3 {
+      font-size: 22px;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+    }
+
+    .feature-copy p {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 14px;
+    }
+
+    .feature-list {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+    }
+
+    .feature-list li {
+      font-size: 14px;
+      color: #d5dce6;
+      padding-left: 20px;
+      position: relative;
+    }
+
+    .feature-list li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .feature-media img {
+      width: 100%;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    /* Install */
+    .install-box {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .tab {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .cmd-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #0a0c10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .cmd-wrap code {
+      font-family: "SF Mono", ui-monospace, Menlo, monospace;
+      font-size: 13px;
+      color: #d9e7ff;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+    .install-note {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .install-note code {
+      font-family: "SF Mono", ui-monospace, Menlo, monospace;
+      font-size: 12px;
+      color: #cfd7e4;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      margin-top: 64px;
+      padding: 32px 0 42px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 820px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .feature-card,
+      .feature-card.reverse {
+        grid-template-columns: 1fr;
+      }
+      .feature-card.reverse .feature-media { order: 0; }
+      .nav-links a.hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+
+  <nav>
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="images/app-icon.png" alt="SmartLanguage icon" />
+        <span>SmartLanguage</span>
+      </a>
+      <div class="nav-links">
+        <a class="hide-sm" href="#features" data-i18n="navFeatures">Features</a>
+        <a class="hide-sm" href="#install" data-i18n="navInstall">Install</a>
+        <a href="https://github.com/feihanwen/SmartLanguage" target="_blank" rel="noopener">GitHub</a>
+        <button class="lang-btn" id="langToggle" type="button">中文</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">
+        <span class="eyebrow-dot"></span>
+        <span data-i18n="eyebrow">macOS 14+ · Native Swift · Open Source (MIT)</span>
+      </div>
+
+      <h1 data-i18n="heroTitle">Input switching that disappears into your workflow.</h1>
+      <p class="subtitle" data-i18n="heroSubtitle">
+        Auto-switch macOS input sources by app, website, and document body language — with a minimal Notch HUD that only flashes when you switch, not another bloated Dynamic Island widget.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/feihanwen/SmartLanguage/releases/latest" target="_blank" rel="noopener" data-i18n="ctaDownload">Download v1.0 (.dmg)</a>
+        <a class="btn btn-secondary" href="https://github.com/feihanwen/SmartLanguage" target="_blank" rel="noopener" data-i18n="ctaGithub">View on GitHub</a>
+      </div>
+
+      <!-- Live Interactive Notch HUD Demo -->
+      <div class="notch-demo" aria-label="Interactive Notch HUD preview">
+        <div class="notch-screen-top">
+          <div class="notch-shell active" id="notchShell">
+            <span class="notch-badge" id="notchBadge">EN</span>
+            <span class="notch-camera" aria-hidden="true"></span>
+            <span class="notch-label" id="notchLabel">VS Code</span>
+          </div>
+        </div>
+        <div class="demo-caption" data-i18n="demoCaption">Try clicking a context below — the Notch HUD flashes briefly and gets out of the way.</div>
+        <div class="demo-controls">
+          <button class="chip selected" type="button" data-badge="EN" data-label="VS Code" data-color="#2f8fff" data-style="default">
+            <span class="dot" style="background:#2f8fff"></span>VS Code → EN
+          </button>
+          <button class="chip" type="button" data-badge="中" data-label="知乎 · Zhihu" data-color="#30d158" data-style="default">
+            <span class="dot" style="background:#30d158"></span>zhihu.com → 中
+          </button>
+          <button class="chip" type="button" data-badge="あ" data-label="Google Docs" data-color="#ffb340" data-style="style-blade">
+            <span class="dot" style="background:#ffb340"></span>Docs (JA) → あ
+          </button>
+          <button class="chip" type="button" data-badge="한" data-label="Word Report" data-color="#a78bfa" data-style="style-glass">
+            <span class="dot" style="background:#a78bfa"></span>Word (KO) → 한
+          </button>
+        </div>
+      </div>
+
+      <!-- Real Activity Monitor Stats -->
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-value">~23 MB</div>
+          <div class="stat-label" data-i18n="statRam">Idle Memory (8 GB Mac)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">0.1%</div>
+          <div class="stat-label" data-i18n="statCpu">CPU Usage</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">0%</div>
+          <div class="stat-label" data-i18n="statGpu">GPU Usage</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">100%</div>
+          <div class="stat-label" data-i18n="statLocal">Local · Zero Telemetry</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <h2 data-i18n="featuresTitle">Built for real bilingual workflows</h2>
+        <p data-i18n="featuresSub">No background widget clutter. No cloud sync. Just fast, accurate switching where you actually type.</p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-copy">
+            <span class="feature-tag" data-i18n="f1Tag">Context Switching</span>
+            <h3 data-i18n="f1Title">App &amp; Website Rules</h3>
+            <p data-i18n="f1Desc">Set Fixed, Remember, or Ignore per app and match URLs by domain, wildcard, prefix, contains, or path.</p>
+            <ul class="feature-list">
+              <li data-i18n="f1Li1">First-keystroke switching — no click into a text field required</li>
+              <li data-i18n="f1Li2">Supports Safari, Chrome, Edge, Arc, Brave, Vivaldi, Chromium &amp; Opera</li>
+              <li data-i18n="f1Li3">Unconfigured websites still remember your last language per domain</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <img src="images/feature-context-switching.jpg" alt="App and website auto-switching" loading="lazy" />
+          </div>
+        </article>
+
+        <article class="feature-card reverse">
+          <div class="feature-copy">
+            <span class="feature-tag" data-i18n="f2Tag">Document Intelligence</span>
+            <h3 data-i18n="f2Title">Per-Document Language Detection</h3>
+            <p data-i18n="f2Desc">Most switchers stop at the app level. SmartLanguage detects the primary language inside each document and remembers it independently.</p>
+            <ul class="feature-list">
+              <li data-i18n="f2Li1">Works with Word, PowerPoint, and Google Docs / Slides / Sheets</li>
+              <li data-i18n="f2Li2">Automatically skips mixed bilingual documents below your threshold (default 70%)</li>
+              <li data-i18n="f2Li3">100% on-device analysis — nothing leaves your Mac</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <img src="images/feature-document-detection.jpg" alt="Document language detection" loading="lazy" />
+          </div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-copy">
+            <span class="feature-tag" data-i18n="f3Tag">Transient Feedback</span>
+            <h3 data-i18n="f3Title">Minimal Notch HUD — Not a Widget</h3>
+            <p data-i18n="f3Desc">No music player, weather, or battery-draining animations sitting in your notch. It simply flashes for a moment when your input source changes.</p>
+            <ul class="feature-list">
+              <li data-i18n="f3Li1">5 redesigned styles (Wings / Island / Morph / Edge / Glass) with custom colors</li>
+              <li data-i18n="f3Li2">Press ⌃⌥L anytime to peek at your current input source</li>
+              <li data-i18n="f3Li3">Can hide the macOS cursor bubble &amp; includes CJK / third-party IME fixes</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <img src="images/feature-notch-hud.jpg" alt="Dynamic Notch HUD styles" loading="lazy" />
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="section-head">
+        <h2 data-i18n="installTitle">Install in seconds</h2>
+        <p data-i18n="installSub">macOS 14.0+ · Apple Silicon (arm64) · MIT License</p>
+      </div>
+
+      <div class="install-box">
+        <div class="tabs">
+          <button class="tab active" type="button" data-cmd="brew install --cask feihanwen/tap/smartlanguage">Homebrew</button>
+          <button class="tab" type="button" data-cmd="curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash" data-i18n="tabCurl">One-line Script</button>
+          <button class="tab" type="button" data-cmd="xattr -cr /Applications/SmartLanguage.app" data-i18n="tabDmg">DMG Fix</button>
+        </div>
+
+        <div class="cmd-wrap">
+          <code id="installCmd">brew install --cask feihanwen/tap/smartlanguage</code>
+          <button class="copy-btn" id="copyBtn" type="button" data-i18n="copyBtn">Copy</button>
+        </div>
+
+        <p class="install-note" data-i18n="installNote">
+          No paid Apple Developer notarization certificate yet. If macOS blocks the first launch, right-click the app → Open, or run <code>xattr -cr /Applications/SmartLanguage.app</code>. Then grant Accessibility permission in System Settings.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>SmartLanguage · MIT License · 100% Local</span>
+      <div class="footer-links">
+        <a href="https://github.com/feihanwen/SmartLanguage" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/feihanwen/SmartLanguage/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/feihanwen/SmartLanguage/blob/main/README.en.md" target="_blank" rel="noopener">English Docs</a>
+        <a href="https://github.com/feihanwen/SmartLanguage/blob/main/README.md" target="_blank" rel="noopener">中文文档</a>
+        <a href="https://github.com/feihanwen/SmartLanguage/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const i18n = {
+      en: {
+        navFeatures: "Features",
+        navInstall: "Install",
+        eyebrow: "macOS 14+ · Native Swift · Open Source (MIT)",
+        heroTitle: "Input switching that disappears into your workflow.",
+        heroSubtitle: "Auto-switch macOS input sources by app, website, and document body language — with a minimal Notch HUD that only flashes when you switch, not another bloated Dynamic Island widget.",
+        ctaDownload: "Download v1.0 (.dmg)",
+        ctaGithub: "View on GitHub",
+        demoCaption: "Try clicking a context below — the Notch HUD flashes briefly and gets out of the way.",
+        statRam: "Idle Memory (8 GB Mac)",
+        statCpu: "CPU Usage",
+        statGpu: "GPU Usage",
+        statLocal: "Local · Zero Telemetry",
+        featuresTitle: "Built for real bilingual workflows",
+        featuresSub: "No background widget clutter. No cloud sync. Just fast, accurate switching where you actually type.",
+        f1Tag: "Context Switching",
+        f1Title: "App & Website Rules",
+        f1Desc: "Set Fixed, Remember, or Ignore per app and match URLs by domain, wildcard, prefix, contains, or path.",
+        f1Li1: "First-keystroke switching — no click into a text field required",
+        f1Li2: "Supports Safari, Chrome, Edge, Arc, Brave, Vivaldi, Chromium & Opera",
+        f1Li3: "Unconfigured websites still remember your last language per domain",
+        f2Tag: "Document Intelligence",
+        f2Title: "Per-Document Language Detection",
+        f2Desc: "Most switchers stop at the app level. SmartLanguage detects the primary language inside each document and remembers it independently.",
+        f2Li1: "Works with Word, PowerPoint, and Google Docs / Slides / Sheets",
+        f2Li2: "Automatically skips mixed bilingual documents below your threshold (default 70%)",
+        f2Li3: "100% on-device analysis — nothing leaves your Mac",
+        f3Tag: "Transient Feedback",
+        f3Title: "Minimal Notch HUD — Not a Widget",
+        f3Desc: "No music player, weather, or battery-draining animations sitting in your notch. It simply flashes for a moment when your input source changes.",
+        f3Li1: "5 redesigned styles (Wings / Island / Morph / Edge / Glass) with custom colors",
+        f3Li2: "Press ⌃⌥L anytime to peek at your current input source",
+        f3Li3: "Can hide the macOS cursor bubble & includes CJK / third-party IME fixes",
+        installTitle: "Install in seconds",
+        installSub: "macOS 14.0+ · Apple Silicon (arm64) · MIT License",
+        tabCurl: "One-line Script",
+        tabDmg: "DMG Fix",
+        copyBtn: "Copy",
+        copiedBtn: "Copied!",
+        installNote: "No paid Apple Developer notarization certificate yet. If macOS blocks the first launch, right-click the app → Open, or run <code>xattr -cr /Applications/SmartLanguage.app</code>. Then grant Accessibility permission in System Settings.",
+        toggleLabel: "中文"
+      },
+      zh: {
+        navFeatures: "核心功能",
+        navInstall: "安装",
+        eyebrow: "macOS 14+ · 纯原生 Swift · MIT 开源",
+        heroTitle: "让你彻底忘记输入法切换。",
+        heroSubtitle: "按应用、按网页、按文档正文自动切换输入法，搭配只在切换那一瞬亮起的极简刘海提示——不是又一个耗电又鸡肋的灵动岛小组件。",
+        ctaDownload: "下载 v1.0 (.dmg)",
+        ctaGithub: "前往 GitHub",
+        demoCaption: "点击下方场景体验 —— 刘海提示只闪一下，用完即走。",
+        statRam: "静默内存（8 GB Mac 实测）",
+        statCpu: "CPU 占用",
+        statGpu: "GPU 占用",
+        statLocal: "本地运行 · 零遥测",
+        featuresTitle: "专为中英双语高频打字打造",
+        featuresSub: "没有多余的后台小组件，没有云端同步，只在你真正需要的地方安静工作。",
+        f1Tag: "场景切换",
+        f1Title: "按应用与网页规则",
+        f1Desc: "为每个应用设置「固定 / 记忆 / 忽略」，网页支持域名、通配符、前缀、包含与域名+路径匹配。",
+        f1Li1: "切回应用首键打字即切换，不用先点输入框",
+        f1Li2: "支持 Safari、Chrome、Edge、Arc、Brave、Vivaldi、Chromium、Opera",
+        f1Li3: "未配规则的网站也会按域名自动记忆上次语言",
+        f2Tag: "文档识别",
+        f2Title: "按文档正文智能识别",
+        f2Desc: "同类工具大多只做到 App 级，SmartLanguage 会自动识别每份文档的正文主语言并独立记忆。",
+        f2Li1: "支持 Word、PowerPoint 及 Google Docs / Slides / Sheets",
+        f2Li2: "双语混排文档（未达阈值，默认 70%）保持当前输入法不打扰",
+        f2Li3: "100% 本地分析，任何内容都不会离开你的 Mac",
+        f3Tag: "瞬时反馈",
+        f3Title: "极简刘海提示，拒绝臃肿小组件",
+        f3Desc: "不塞歌单、不看天气、不做常驻耗电动画，只在你切换输入法那一刻轻闪一下。",
+        f3Li1: "5 种全新风格（对称翼 / 灵动岛 / 切换轨 / 光刃 / 玻璃岛）与自定义配色",
+        f3Li2: "默认 ⌃⌥L 随时查看当前输入法",
+        f3Li3: "支持隐藏系统光标气泡，并内置 CJK / 第三方输入法兼容增强",
+        installTitle: "几秒钟即可安装",
+        installSub: "macOS 14.0+ · Apple Silicon (arm64) · MIT 开源协议",
+        tabCurl: "一行脚本（推荐）",
+        tabDmg: "拦截修复命令",
+        copyBtn: "复制",
+        copiedBtn: "已复制",
+        installNote: "暂未购买苹果开发者公证证书。首次打开若被拦截，右键应用 → 打开，或在终端执行 <code>xattr -cr /Applications/SmartLanguage.app</code>，并在「辅助功能」中授权即可。",
+        toggleLabel: "EN"
+      }
+    };
+
+    let currentLang = "en";
+    const toggleBtn = document.getElementById("langToggle");
+
+    function applyLang(lang) {
+      currentLang = lang;
+      document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (i18n[lang][key]) el.innerHTML = i18n[lang][key];
+      });
+      toggleBtn.textContent = i18n[lang].toggleLabel;
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      applyLang(currentLang === "en" ? "zh" : "en");
+    });
+
+    // Interactive Notch HUD
+    const notchShell = document.getElementById("notchShell");
+    const notchBadge = document.getElementById("notchBadge");
+    const notchLabel = document.getElementById("notchLabel");
+    let hideTimer = null;
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach((c) => c.classList.remove("selected"));
+        chip.classList.add("selected");
+
+        const color = chip.dataset.color;
+        const style = chip.dataset.style;
+        document.documentElement.style.setProperty("--accent", color);
+        notchBadge.textContent = chip.dataset.badge;
+        notchLabel.textContent = chip.dataset.label;
+
+        notchShell.className = "notch-shell active" + (style !== "default" ? " " + style : "");
+
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          notchShell.classList.remove("active");
+        }, 2000);
+      });
+    });
+
+    // Install tabs & copy
+    const installCmd = document.getElementById("installCmd");
+    const copyBtn = document.getElementById("copyBtn");
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        installCmd.textContent = tab.dataset.cmd;
+        copyBtn.textContent = i18n[currentLang].copyBtn;
+      });
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(installCmd.textContent);
+        copyBtn.textContent = i18n[currentLang].copiedBtn;
+        setTimeout(() => {
+          copyBtn.textContent = i18n[currentLang].copyBtn;
+        }, 1500);
+      } catch {
+        // Fallback ignored
+      }
+    });
+  </script>
+</body>
+</html>
