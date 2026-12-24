@@ -8,6 +8,8 @@
 
 앱·웹사이트·문서 본문 언어에 맞춰 입력 소스를 자동 전환하며 노치 HUD를 제공합니다.
 
+네이티브 Swift · **메모리 ~23 MB · CPU 0.1% · GPU 0%** · 100% 로컬, 텔레메트리 없음
+
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#개인정보-보호)

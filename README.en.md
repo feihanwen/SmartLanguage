@@ -8,6 +8,8 @@
 
 Auto-switch keyboard input source by app, website, and document language — with a Dynamic Notch HUD.
 
+Native Swift · **~23 MB RAM · 0.1% CPU · 0% GPU** · 100% local, zero telemetry
+
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#privacy)

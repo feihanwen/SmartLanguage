@@ -8,6 +8,8 @@
 
 アプリ・Webサイト・書類の本文言語に応じて入力ソースを自動切替。ノッチ HUD 付き。
 
+ネイティブ Swift · **メモリ約 23 MB · CPU 0.1% · GPU 0%** · 完全ローカル・テレメトリなし
+
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#プライバシー)
