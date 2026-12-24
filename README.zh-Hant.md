@@ -45,13 +45,21 @@
 
 ## 安裝
 
-**方式一：一行指令安裝（推薦，免右鍵攔截）**
+**方式一：一行指令安裝（推薦，零依賴、免右鍵攔截）**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**方式二：手動下載**
+**方式二：Homebrew 安裝**
+
+```bash
+brew install --cask --no-quarantine feihanwen/tap/smartlanguage
+```
+
+升級 / 解除安裝：`brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
+
+**方式三：手動下載**
 
 1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下載 **`SmartLanguage_v1.0_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
 2. 開啟 `.dmg`，將 `SmartLanguage.app` 拖入「應用程式」。

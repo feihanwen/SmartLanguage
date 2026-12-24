@@ -45,13 +45,21 @@
 
 ## インストール
 
-**方法 1：ワンライナー（推奨・Gatekeeper 回避）**
+**方法 1：ワンライナー（推奨・依存なし・Gatekeeper 回避）**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**方法 2：手動ダウンロード**
+**方法 2：Homebrew**
+
+```bash
+brew install --cask --no-quarantine feihanwen/tap/smartlanguage
+```
+
+更新 / アンインストール：`brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
+
+**方法 3：手動ダウンロード**
 
 1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`SmartLanguage_v1.0_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
 2. `.dmg` を開き、`SmartLanguage.app` を「アプリケーション」へドラッグ。

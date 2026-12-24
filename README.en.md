@@ -45,13 +45,21 @@ Auto-switch keyboard input source by app, website, and document language — wit
 
 ## Install
 
-**Option 1: One-line command (Recommended — skips Gatekeeper)**
+**Option 1: One-line command (Recommended — zero dependencies, skips Gatekeeper)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/install.sh | bash
 ```
 
-**Option 2: Manual DMG**
+**Option 2: Homebrew**
+
+```bash
+brew install --cask --no-quarantine feihanwen/tap/smartlanguage
+```
+
+Upgrade / Uninstall: `brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
+
+**Option 3: Manual DMG**
 
 1. Download **`SmartLanguage_v1.0_arm64.dmg`** from [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) (macOS 14.0+, Apple Silicon).
 2. Drag `SmartLanguage.app` into `/Applications`.
