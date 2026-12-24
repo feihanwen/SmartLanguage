@@ -54,10 +54,10 @@ curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/instal
 **Option 2: Homebrew**
 
 ```bash
-brew install --cask --no-quarantine feihanwen/tap/smartlanguage
+brew install --cask feihanwen/tap/smartlanguage
 ```
 
-Upgrade / Uninstall: `brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
+If macOS blocks first launch, run `xattr -cr /Applications/SmartLanguage.app`. Upgrade / Uninstall: `brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
 
 **Option 3: Manual DMG**
 

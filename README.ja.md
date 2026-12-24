@@ -54,10 +54,10 @@ curl -fsSL https://raw.githubusercontent.com/feihanwen/SmartLanguage/main/instal
 **方法 2：Homebrew**
 
 ```bash
-brew install --cask --no-quarantine feihanwen/tap/smartlanguage
+brew install --cask feihanwen/tap/smartlanguage
 ```
 
-更新 / アンインストール：`brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
+初回起動時にブロックされた場合は `xattr -cr /Applications/SmartLanguage.app` を実行してください。更新 / アンインストール：`brew upgrade --cask smartlanguage` · `brew uninstall --cask smartlanguage`
 
 **方法 3：手動ダウンロード**
 
