@@ -11,7 +11,7 @@
 네이티브 Swift · **메모리 ~23 MB · CPU 0.1% · GPU 0%** · 100% 로컬, 텔레메트리 없음
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.0%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.1%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#개인정보-보호)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -63,7 +63,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 **방법 3: 수동 다운로드**
 
-1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`SmartLanguage_v1.0_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
+1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest)에서 **`SmartLanguage_v1.1_arm64.dmg`** 다운로드 (macOS 14.0+, Apple Silicon).
 2. `.dmg`를 열고 `SmartLanguage.app`을 응용 프로그램 폴더로 드래그.
 3. 첫 실행 시 차단되면 **우클릭 → 열기**, 또는 터미널에서 실행:
    ```bash
