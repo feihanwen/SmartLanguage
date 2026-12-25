@@ -2174,6 +2174,16 @@ struct EventTapCircuitBreakerTests {
         #expect(!breaker.isCircuitOpen(now: 25))
         #expect(breaker.recordTimeout(now: 26) == .reenableAfter(delaySeconds: 0.5))
     }
+
+    @Test("Default circuit breaker backs off 5s on first timeout and trips on second timeout in window")
+    func tighterDefaultCircuitBreaker() {
+        var breaker = EventTapCircuitBreaker()
+        #expect(breaker.recordTimeout(now: 100) == .reenableAfter(delaySeconds: 5.0))
+        #expect(!breaker.isCircuitOpen(now: 100))
+        #expect(breaker.recordTimeout(now: 112) == .tripCircuit(cooldownSeconds: 60))
+        #expect(breaker.isCircuitOpen(now: 112))
+        #expect(!breaker.isCircuitOpen(now: 172))
+    }
 }
 
 private struct TestDetectionEntry: TimestampedDetectionEntry, Equatable, Sendable {

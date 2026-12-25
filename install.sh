@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="feihanwen/SmartLanguage"
 APP_NAME="SmartLanguage.app"
 DEST="/Applications/$APP_NAME"
-FALLBACK_URL="https://github.com/$REPO/releases/download/v1.2.2/SmartLanguage_v1.2.2_arm64.dmg"
+FALLBACK_URL="https://github.com/$REPO/releases/download/v1.2.3/SmartLanguage_v1.2.3_arm64.dmg"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "❌ 仅支持 macOS / macOS only."

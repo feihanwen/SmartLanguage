@@ -84,7 +84,8 @@ public final class UIContentDetectionCache {
         availableSources: [InputSourceDescriptor],
         delayMs: Int = 0,
         retryOnInsufficientDelayMs: Int? = nil,
-        force: Bool = false
+        force: Bool = false,
+        onCompleted: (() -> Void)? = nil
     ) {
         guard !contextKey.isEmpty else { return }
         if !force && !shouldPreheat(for: contextKey) {
@@ -137,6 +138,7 @@ public final class UIContentDetectionCache {
             guard self.storage.complete(for: contextKey, token: token, result: result) else {
                 return
             }
+            onCompleted?()
 
             // If the initial preheat ran while a newly opened webpage was still loading,
             // schedule ONE read-only background retry (never triggers any input source switch).
@@ -161,7 +163,8 @@ public final class UIContentDetectionCache {
                         availableSources: availableSources,
                         delayMs: 0,
                         retryOnInsufficientDelayMs: nil,
-                        force: true
+                        force: true,
+                        onCompleted: onCompleted
                     )
                 }
             }

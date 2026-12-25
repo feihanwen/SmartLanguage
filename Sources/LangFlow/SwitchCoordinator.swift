@@ -107,6 +107,7 @@ public final class SwitchCoordinator: ObservableObject {
         self.floatingIndicatorController = floatingIndicatorController ?? FloatingIndicatorController()
 
         self.inputFocusMonitor.isTypingKeyTriggerEnabled = self.config.typingKeyTriggerEnabled
+        self.inputFocusMonitor.updatePeekShortcut(self.config.peekShortcut)
         self.inputFocusMonitor.updateAccessibilityTrusted(self.permissionManager.isAccessibilityGranted)
         self.isDeepCursorIndicatorDisabled = SystemCursorIndicatorManager.isRedesignedCursorFeatureFlagDisabled()
         if self.config.hideNativeMenuBarInputIndicator {
@@ -155,6 +156,7 @@ public final class SwitchCoordinator: ObservableObject {
                 self.scheduleMemorySaveIfNeeded()
             }
             self.syncPersistentIndicators(for: descriptor)
+            self.inputFocusMonitor.refreshFastTapState()
             self.objectWillChange.send()
         }
 
@@ -268,6 +270,11 @@ public final class SwitchCoordinator: ObservableObject {
             return self.handleTypingKeyCheck(bundleID: bundleID, pid: pid, roleLabel: roleLabel)
         }
 
+        inputFocusMonitor.onNeedsTypingSwitchQuery = { [weak self] bundleID, pid in
+            guard let self else { return false }
+            return self.needsTypingKeySwitch(bundleID: bundleID, pid: pid)
+        }
+
         inputFocusMonitor.onConfirmedTypingInActiveInput = { [weak self] in
             guard let self, !self.isPaused, !self.activeContextKey.isEmpty else { return }
             if let currentID = self.inputSourceManager.currentInputSource?.id {
@@ -311,18 +318,8 @@ public final class SwitchCoordinator: ObservableObject {
             self.objectWillChange.send()
         }
 
-        inputFocusMonitor.onPeekShortcutMatched = { [weak self] keyCode, flags in
-            guard let self, self.config.peekShortcut.isEnabled else { return false }
-            let expected = self.config.peekShortcut
-            guard keyCode == expected.keyCode else { return false }
-            var currentMods: ShortcutModifiers = []
-            if flags.contains(.maskCommand) { currentMods.insert(.command) }
-            if flags.contains(.maskAlternate) { currentMods.insert(.option) }
-            if flags.contains(.maskControl) { currentMods.insert(.control) }
-            if flags.contains(.maskShift) { currentMods.insert(.shift) }
-            guard currentMods == expected.modifiers else { return false }
-            self.triggerNotchPeek()
-            return true
+        inputFocusMonitor.onPeekShortcutTriggered = { [weak self] in
+            self?.triggerNotchPeek()
         }
     }
 
@@ -529,35 +526,37 @@ public final class SwitchCoordinator: ObservableObject {
         }
     }
 
-    /// Pure in-memory resolution for CGEventTap callbacks:
-    /// ZERO AX IPC, ZERO synchronous monitor attach, ZERO AppleScript.
-    private func handleTypingKeyCheck(bundleID: String, pid: pid_t, roleLabel: String) -> TypingKeyResolution {
-        guard !isPaused else { return .noSwitchNeeded }
-
-        // Ensure frontmostApp stays in sync in memory if fast switching raced ahead of notification,
-        // and schedule monitor attachment asynchronously off the event tap callback.
-        if frontmostApp?.bundleIdentifier != bundleID {
-            contextMemory.leaveCurrentContext(currentSourceID: inputSourceManager.currentInputSource?.id)
-            let running = NSRunningApplication(processIdentifier: pid) ?? NSWorkspace.shared.frontmostApplication
-            resetActiveAppState(bundleID: bundleID, pid: pid, runningApp: running)
-            Task { @MainActor [weak self] in
-                guard let self, self.frontmostApp?.pid == pid else { return }
-                self.syncContextMonitors(bundleID: bundleID, pid: pid)
-            }
+    private func buildTypingSwitchEvaluation(
+        bundleID: String,
+        updateCachedDocument: Bool
+    ) -> (context: SwitchContext, decision: SwitchDecision, isDocumentPending: Bool) {
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
+        let urlToUse: String?
+        if updateCachedDocument {
+            urlToUse = isBrowser && config.browserRulesEnabled ? currentBrowserURL : nil
+        } else {
+            urlToUse = (isBrowser && config.browserRulesEnabled && frontmostApp?.bundleIdentifier == bundleID)
+                ? currentBrowserURL
+                : nil
         }
 
-        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
-        let urlToUse = isBrowser && config.browserRulesEnabled ? currentBrowserURL : nil
-
-        // Pure-string document lookup from cached URL/identity (never call AX or AppleScript in CGEventTap)
-        var docIdentity = currentDocumentIdentity
-        if let urlToUse {
-            let parsedDoc = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: bundleID, windowTitle: nil)
-            if parsedDoc?.contextKey != docIdentity?.contextKey {
-                docIdentity = parsedDoc
-                currentDocumentIdentity = parsedDoc
-                currentDocumentDetection = parsedDoc.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
+        // Pure-string document lookup from cached URL/identity (never call AX or AppleScript here).
+        var docIdentity: DocumentIdentity?
+        if updateCachedDocument {
+            docIdentity = currentDocumentIdentity
+            if let urlToUse {
+                let parsedDoc = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: bundleID, windowTitle: nil)
+                if parsedDoc?.contextKey != docIdentity?.contextKey {
+                    docIdentity = parsedDoc
+                    currentDocumentIdentity = parsedDoc
+                    currentDocumentDetection = parsedDoc.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
+                }
             }
+        } else if let urlToUse {
+            docIdentity = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: bundleID, windowTitle: nil)
+                ?? currentDocumentIdentity
+        } else if frontmostApp?.bundleIdentifier == bundleID {
+            docIdentity = currentDocumentIdentity
         }
 
         let cachedDetection = docIdentity.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
@@ -582,7 +581,39 @@ public final class SwitchCoordinator: ObservableObject {
             detectedUIInputSourceID: cachedUIDetection?.resolvedInputSourceID,
             isUIDetectionPending: isUIPending
         )
-        let decision = resolveRule(for: context)
+        return (context, resolveRule(for: context), isPending)
+    }
+
+    /// Pure in-memory predicate used to precompute the dedicated CGEventTap thread's fast-path flag.
+    private func needsTypingKeySwitch(bundleID: String, pid: pid_t) -> Bool {
+        guard !isPaused else { return false }
+        let evaluation = buildTypingSwitchEvaluation(bundleID: bundleID, updateCachedDocument: false)
+        guard evaluation.decision.origin != .ignored, let targetID = evaluation.decision.targetInputSourceID else {
+            return false
+        }
+        return targetID != inputSourceManager.currentInputSource?.id
+    }
+
+    /// Pure in-memory resolution for CGEventTap callbacks:
+    /// ZERO AX IPC, ZERO synchronous monitor attach, ZERO AppleScript.
+    private func handleTypingKeyCheck(bundleID: String, pid: pid_t, roleLabel: String) -> TypingKeyResolution {
+        guard !isPaused else { return .noSwitchNeeded }
+
+        // Ensure frontmostApp stays in sync in memory if fast switching raced ahead of notification,
+        // and schedule monitor attachment asynchronously off the event tap callback.
+        if frontmostApp?.bundleIdentifier != bundleID {
+            contextMemory.leaveCurrentContext(currentSourceID: inputSourceManager.currentInputSource?.id)
+            let running = NSRunningApplication(processIdentifier: pid) ?? NSWorkspace.shared.frontmostApplication
+            resetActiveAppState(bundleID: bundleID, pid: pid, runningApp: running)
+            Task { @MainActor [weak self] in
+                guard let self, self.frontmostApp?.pid == pid else { return }
+                self.syncContextMonitors(bundleID: bundleID, pid: pid)
+            }
+        }
+
+        let evaluation = buildTypingSwitchEvaluation(bundleID: bundleID, updateCachedDocument: true)
+        let decision = evaluation.decision
+        let isPending = evaluation.isDocumentPending
 
         if decision.origin == .ignored {
             syncActiveContextKey(to: "")
@@ -767,6 +798,7 @@ public final class SwitchCoordinator: ObservableObject {
         let decision = resolveRule(for: context)
         let effectiveKey = (decision.origin == .ignored) ? "" : decision.contextKey
         syncActiveContextKey(to: effectiveKey, forceEnter: didChangeContext)
+        inputFocusMonitor.refreshFastTapState()
     }
 
     @discardableResult
@@ -893,7 +925,10 @@ public final class SwitchCoordinator: ObservableObject {
             settings: config.documentLanguage,
             availableSources: inputSourceManager.availableInputSources,
             delayMs: delayMs,
-            retryOnInsufficientDelayMs: retryOnInsufficientDelayMs
+            retryOnInsufficientDelayMs: retryOnInsufficientDelayMs,
+            onCompleted: { [weak self] in
+                self?.inputFocusMonitor.refreshFastTapState()
+            }
         )
     }
 
@@ -948,6 +983,7 @@ public final class SwitchCoordinator: ObservableObject {
             }
             guard self.currentDocumentIdentity?.contextKey == key else { return }
             self.currentDocumentDetection = result
+            self.inputFocusMonitor.refreshFastTapState()
             if applySwitchIfResolved, let targetID = result.resolvedInputSourceID, !self.isPaused {
                 _ = self.inputSourceManager.selectInputSource(
                     id: targetID,
@@ -1275,6 +1311,7 @@ public final class SwitchCoordinator: ObservableObject {
 
     public func updatePeekShortcutSettings(_ settings: PeekShortcutSettings) {
         config.peekShortcut = settings
+        inputFocusMonitor.updatePeekShortcut(settings)
         persist()
     }
 
@@ -1364,6 +1401,8 @@ public final class SwitchCoordinator: ObservableObject {
         isPaused.toggle()
         if !isPaused {
             inputFocusMonitor.resetSession()
+        } else {
+            inputFocusMonitor.refreshFastTapState()
         }
     }
 

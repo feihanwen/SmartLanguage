@@ -809,14 +809,14 @@ public struct EventTapCircuitBreaker: Equatable, Sendable {
 
     public init(
         windowSeconds: TimeInterval = 30,
-        maxTimeoutsInWindow: Int = 3,
+        maxTimeoutsInWindow: Int = 2,
         cooldownSeconds: TimeInterval = 60,
-        backoffDelays: [TimeInterval] = [0.5, 2.0]
+        backoffDelays: [TimeInterval] = [5.0]
     ) {
         self.windowSeconds = windowSeconds
         self.maxTimeoutsInWindow = max(1, maxTimeoutsInWindow)
         self.cooldownSeconds = max(0, cooldownSeconds)
-        self.backoffDelays = backoffDelays.isEmpty ? [0.5] : backoffDelays
+        self.backoffDelays = backoffDelays.isEmpty ? [5.0] : backoffDelays
     }
 
     public mutating func recordTimeout(now: TimeInterval) -> EventTapTimeoutAction {

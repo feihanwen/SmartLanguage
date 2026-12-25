@@ -16,7 +16,7 @@ public final class PermissionManager: ObservableObject {
     nonisolated(unsafe) private var delayedRefreshTask: Task<Void, Never>?
 
     public init() {
-        isAccessibilityGranted = AXIsProcessTrusted()
+        isAccessibilityGranted = AccessibilityTrust.isFullyTrusted()
         startMonitoring()
     }
 
@@ -49,7 +49,7 @@ public final class PermissionManager: ObservableObject {
 
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled else { return }
                 self.refreshStatus()
             }
@@ -57,7 +57,7 @@ public final class PermissionManager: ObservableObject {
     }
 
     public func refreshStatus() {
-        let granted = AXIsProcessTrusted()
+        let granted = AccessibilityTrust.isFullyTrusted()
         if granted != isAccessibilityGranted {
             isAccessibilityGranted = granted
             onPermissionChanged?(granted)
@@ -66,7 +66,7 @@ public final class PermissionManager: ObservableObject {
 
     public func requestAccessibilityPrompt() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        let trusted = AXIsProcessTrustedWithOptions(options)
+        let trusted = AXIsProcessTrustedWithOptions(options) && CGPreflightPostEventAccess()
         if trusted != isAccessibilityGranted {
             isAccessibilityGranted = trusted
             onPermissionChanged?(trusted)

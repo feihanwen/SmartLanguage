@@ -139,7 +139,7 @@ public final class BrowserMonitor {
         // Start leading-edge URL check immediately (AX first, AppleScript fallback)
         triggerURLCheck(forceEmit: true, confirmWithAppleScript: true)
 
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityTrust.isFullyTrusted() else {
             return
         }
 
@@ -250,7 +250,7 @@ public final class BrowserMonitor {
 
     /// Background-queue Layer 1 AX URL lookup with strict wall-clock deadline and per-element timeout.
     public func fetchInstantURL(from focusedElement: AXUIElement?, pid: pid_t, browser: SupportedBrowser) async -> String? {
-        guard AXIsProcessTrusted() else { return nil }
+        guard AccessibilityTrust.isFullyTrusted() else { return nil }
         return await probeInstantURL(
             from: focusedElement,
             existingAppElement: (pid == activePID) ? axAppElement : nil,
@@ -369,9 +369,12 @@ public final class BrowserMonitor {
                 return
             }
             self.unbindFocusedWindowObserver()
+            AXUIElementSetMessagingTimeout(window, 0.10)
             let selfPointer = Unmanaged.passUnretained(self).toOpaque()
             for notification in Self.windowNotifications {
-                AXObserverAddNotification(observer, window, notification as CFString, selfPointer)
+                if AXObserverAddNotification(observer, window, notification as CFString, selfPointer) == .apiDisabled {
+                    break
+                }
             }
             self.axFocusedWindow = window
         }
@@ -396,7 +399,7 @@ public final class BrowserMonitor {
     }
 
     private func startBrowserMouseUpMonitor() {
-        guard AXIsProcessTrusted(), mouseUpMonitor == nil else { return }
+        guard AccessibilityTrust.isFullyTrusted(), mouseUpMonitor == nil else { return }
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let browser = self.activeBrowser else { return }
@@ -423,7 +426,7 @@ public final class BrowserMonitor {
         guard let browser = activeBrowser, let pid = activePID else { return }
 
         // Layer 1: Async coalesced AX probe off the main thread
-        if AXIsProcessTrusted() {
+        if AccessibilityTrust.isFullyTrusted() {
             if isAXProbeInFlight {
                 if forceEmit {
                     pendingAXProbeForceEmit = true

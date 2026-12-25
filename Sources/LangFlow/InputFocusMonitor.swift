@@ -1,6 +1,7 @@
 // Watches mouse clicks, Accessibility focus, and key presses to know when the user is typing.
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 import LangFlowCore
 import os
@@ -38,14 +39,19 @@ public enum TypingKeyResolution {
 public final class InputFocusMonitor {
     public var onInputFocused: ((String, pid_t, AXUIElement?, String) -> Void)?
     public var onTypingKeyCheck: ((String, pid_t, String) -> TypingKeyResolution)?
+    public var onNeedsTypingSwitchQuery: ((String, pid_t) -> Bool)?
     public var onConfirmedTypingInActiveInput: (() -> Void)?
     public var onBrowserCloseShortcut: (() -> Void)?
     public var onPotentialManualSwitchKey: (() -> Void)?
     public var onDiagnosticEvent: ((String) -> Void)?
     public var onAccessibilityBecameGranted: (() -> Void)?
     public var onAccessibilityRevoked: (() -> Void)?
-    public var onPeekShortcutMatched: ((_ keyCode: UInt16, _ flags: CGEventFlags) -> Bool)?
-    public var isTypingKeyTriggerEnabled: Bool = true
+    public var onPeekShortcutTriggered: (() -> Void)?
+    public var isTypingKeyTriggerEnabled: Bool = true {
+        didSet {
+            refreshFastTapState()
+        }
+    }
 
     private static let logger = Logger(subsystem: "com.langflow.app", category: "focus")
     nonisolated private static let enhancedUIBundleIDs: Set<String> = [
@@ -89,6 +95,7 @@ public final class InputFocusMonitor {
     private var stateMachine = InputFocusStateMachine()
     private var activePID: pid_t?
     private var activeBundleID: String?
+    private var apiDisabledForActivePID: Bool = false
     nonisolated(unsafe) private var axObserver: AXObserver?
     private var axAppElement: AXUIElement?
     private var activeInputElement: AXUIElement?
@@ -112,13 +119,13 @@ public final class InputFocusMonitor {
 
         bindKeyboardTap()
 
-        let trusted = AXIsProcessTrusted()
+        let trusted = AccessibilityTrust.isFullyTrusted()
         keyboardTap.isAccessibilityTrusted = trusted
         if trusted {
-            Self.logger.info("InputFocusMonitor initialized (AX trusted=true)")
+            Self.logger.info("InputFocusMonitor initialized (AX+PostEvent trusted=true)")
             restartMouseMonitor()
         } else {
-            Self.logger.warning("InputFocusMonitor initialized (AX trusted=false), polling for permission")
+            Self.logger.warning("InputFocusMonitor initialized (AX+PostEvent trusted=false), polling for permission")
             startPermissionPolling()
         }
     }
@@ -154,11 +161,11 @@ public final class InputFocusMonitor {
             mouseMonitor = nil
         }
 
-        let trusted = AXIsProcessTrusted()
+        let trusted = AccessibilityTrust.isFullyTrusted()
         keyboardTap.isAccessibilityTrusted = trusted
         guard trusted else {
             keyboardTap.stop()
-            Self.logger.warning("Skipped mouse/keyboard monitor registration because AX trusted=false")
+            Self.logger.warning("Skipped mouse/keyboard monitor registration because AX+PostEvent trusted=false")
             startPermissionPolling()
             return
         }
@@ -184,22 +191,81 @@ public final class InputFocusMonitor {
         keyboardTap.suppressPeekShortcut = suppress
     }
 
+    public func updatePeekShortcut(_ shortcut: PeekShortcutSettings) {
+        keyboardTap.updatePeekShortcut(shortcut)
+    }
+
+    public func refreshFastTapState() {
+        keyboardTap.updateSecureInput(IsSecureEventInputEnabled())
+
+        guard keyboardTap.isAccessibilityTrusted,
+              let bundleID = activeBundleID,
+              let pid = activePID,
+              bundleID != selfBundleID else {
+            keyboardTap.updateTypingFastPath(
+                shouldInterceptFirstPrintableKey: false,
+                shouldNotifyConfirmedTyping: false
+            )
+            return
+        }
+
+        if stateMachine.isInEditableInput {
+            keyboardTap.updateTypingFastPath(
+                shouldInterceptFirstPrintableKey: false,
+                shouldNotifyConfirmedTyping: !stateMachine.hasConfirmedTypingInSession
+            )
+            return
+        }
+
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
+        let isTypingTarget = InputElementClassifier.allowsKeyboardTypingTrigger(
+            focusedAttrs: cachedFocusedAttrs,
+            isSupportedBrowser: isBrowser
+        )
+        guard isTypingTarget else {
+            keyboardTap.updateTypingFastPath(
+                shouldInterceptFirstPrintableKey: false,
+                shouldNotifyConfirmedTyping: false
+            )
+            return
+        }
+
+        if !isTypingKeyTriggerEnabled {
+            keyboardTap.updateTypingFastPath(
+                shouldInterceptFirstPrintableKey: false,
+                shouldNotifyConfirmedTyping: !stateMachine.hasConfirmedTypingInSession
+            )
+            return
+        }
+
+        let needsSwitch = onNeedsTypingSwitchQuery?(bundleID, pid) ?? false
+        keyboardTap.updateTypingFastPath(
+            shouldInterceptFirstPrintableKey: needsSwitch,
+            shouldNotifyConfirmedTyping: !needsSwitch && !stateMachine.hasConfirmedTypingInSession
+        )
+    }
+
     public func performHealthCheck() {
-        let trusted = AXIsProcessTrusted()
+        let wasActive = keyboardTap.isAccessibilityTrusted || mouseMonitor != nil || keyboardTap.isRunning
+        let trusted = AccessibilityTrust.isFullyTrusted()
         keyboardTap.isAccessibilityTrusted = trusted
         guard trusted else {
             stopAllMonitors()
+            if wasActive {
+                onAccessibilityRevoked?()
+            }
             return
         }
         keyboardTap.ensureAlive()
         if mouseMonitor == nil {
             restartMouseMonitor()
         }
-        if axObserver == nil, let bundleID = activeBundleID, let pid = activePID {
+        if axObserver == nil, !apiDisabledForActivePID, let bundleID = activeBundleID, let pid = activePID {
             if tryAttachObserver(bundleID: bundleID, pid: pid) {
                 scheduleFocusPreCache(bundleID: bundleID, pid: pid)
             }
         }
+        refreshFastTapState()
     }
 
     /// Immediately tears down all global event taps, mouse monitors, and AX observers
@@ -230,11 +296,13 @@ public final class InputFocusMonitor {
         detachObserverOnly()
         activeBundleID = bundleID
         activePID = pid
+        apiDisabledForActivePID = false
 
-        let trusted = AXIsProcessTrusted()
+        let trusted = AccessibilityTrust.isFullyTrusted()
         keyboardTap.isAccessibilityTrusted = trusted
         guard trusted else {
             Self.logger.debug("Deferring AXObserver attach for \(bundleID, privacy: .public) (trusted=false)")
+            refreshFastTapState()
             startPermissionPolling()
             return
         }
@@ -245,9 +313,10 @@ public final class InputFocusMonitor {
 
         if tryAttachObserver(bundleID: bundleID, pid: pid) {
             scheduleFocusPreCache(bundleID: bundleID, pid: pid)
-        } else {
+        } else if !apiDisabledForActivePID {
             scheduleAttachRetry(bundleID: bundleID, pid: pid)
         }
+        refreshFastTapState()
     }
 
     private func tryAttachObserver(bundleID: String, pid: pid_t) -> Bool {
@@ -283,6 +352,14 @@ public final class InputFocusMonitor {
         )
         if addStatus != .success && addStatus != .notificationAlreadyRegistered {
             Self.logger.warning("AXObserverAddNotification failed for \(bundleID, privacy: .public): \(addStatus.rawValue)")
+            if addStatus == .apiDisabled {
+                apiDisabledForActivePID = true
+                if !AccessibilityTrust.isFullyTrusted() {
+                    Self.logger.error("AXError.apiDisabled (-25211) confirmed permission/signature loss; stopping monitors")
+                    stopAllMonitors()
+                    onAccessibilityRevoked?()
+                }
+            }
             return false
         }
 
@@ -305,8 +382,8 @@ public final class InputFocusMonitor {
             for delay in delaysMs {
                 try? await Task.sleep(for: .milliseconds(delay))
                 guard let self, !Task.isCancelled else { return }
-                guard self.activePID == pid, self.activeBundleID == bundleID, AXIsProcessTrusted() else { return }
-                if self.axObserver != nil { return }
+                guard self.activePID == pid, self.activeBundleID == bundleID, AccessibilityTrust.isFullyTrusted() else { return }
+                if self.axObserver != nil || self.apiDisabledForActivePID { return }
                 if self.tryAttachObserver(bundleID: bundleID, pid: pid) {
                     self.attachRetryTask = nil
                     self.scheduleFocusPreCache(bundleID: bundleID, pid: pid)
@@ -335,8 +412,10 @@ public final class InputFocusMonitor {
         detachObserverOnly()
         activeBundleID = nil
         activePID = nil
+        apiDisabledForActivePID = false
         activeInputElement = nil
         cachedFocusedAttrs = nil
+        refreshFastTapState()
     }
 
     public func notifyBrowserContextChanged() {
@@ -351,6 +430,7 @@ public final class InputFocusMonitor {
         _ = stateMachine.browserContextChanged(now: ProcessInfo.processInfo.systemUptime)
         activeInputElement = nil
         cachedFocusedAttrs = nil
+        refreshFastTapState()
         if let bundleID = activeBundleID, let pid = activePID {
             scheduleFocusPreCache(bundleID: bundleID, pid: pid)
         }
@@ -359,6 +439,7 @@ public final class InputFocusMonitor {
     public func resetSession() {
         stateMachine.resetSession()
         activeInputElement = nil
+        refreshFastTapState()
     }
 
     private func bindKeyboardTap() {
@@ -368,13 +449,12 @@ public final class InputFocusMonitor {
         keyboardTap.onPotentialManualSwitchKey = { [weak self] in
             self?.onPotentialManualSwitchKey?()
         }
-        keyboardTap.onPeekShortcutMatched = { [weak self] keyCode, flags in
-            guard let self else { return false }
-            return self.onPeekShortcutMatched?(keyCode, flags) ?? false
+        keyboardTap.onPeekShortcutTriggered = { [weak self] in
+            self?.onPeekShortcutTriggered?()
         }
         keyboardTap.onAccessibilityRevoked = { [weak self] in
             guard let self else { return }
-            Self.logger.warning("Accessibility permission revoked in KeyboardTriggerTap; stopping all monitors")
+            Self.logger.warning("Accessibility/PostEvent permission revoked in KeyboardTriggerTap; stopping all monitors")
             self.stopAllMonitors()
             self.onAccessibilityRevoked?()
         }
@@ -383,9 +463,21 @@ public final class InputFocusMonitor {
             Self.logger.error("KeyboardTriggerTap circuit breaker tripped; cooling down")
             self.onDiagnosticEvent?("KeyboardTriggerTap · circuit breaker tripped (60s cooldown)")
         }
-        keyboardTap.onKeyDownDecision = { [weak self] keyCode, flags in
-            guard let self else { return .passThrough }
-            return self.evaluateTypingKeyDown(keyCode: keyCode, flags: flags)
+        keyboardTap.onPrintableKeyConfirmed = { [weak self] in
+            guard let self else { return }
+            if self.stateMachine.isInEditableInput {
+                if self.stateMachine.markTypingConfirmedInActiveInput() {
+                    self.onConfirmedTypingInActiveInput?()
+                }
+            } else {
+                _ = self.stateMachine.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: false)
+                self.onConfirmedTypingInActiveInput?()
+            }
+            self.refreshFastTapState()
+        }
+        keyboardTap.onFirstTypingKeyIntercepted = { [weak self] keyCode, flags in
+            guard let self else { return nil }
+            return self.resolveInterceptedTypingKey(keyCode: keyCode, flags: flags)
         }
     }
 
@@ -411,9 +503,11 @@ public final class InputFocusMonitor {
             guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID else { return }
             if let firstAttrs {
                 self.cachedFocusedAttrs = firstAttrs
+                self.refreshFastTapState()
                 return
             }
             self.cachedFocusedAttrs = nil
+            self.refreshFastTapState()
 
             // Second probe for slower cold-start Electron/Chromium/native apps
             try? await Task.sleep(for: .milliseconds(350))
@@ -426,6 +520,7 @@ public final class InputFocusMonitor {
             guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID else { return }
             if let secondAttrs {
                 self.cachedFocusedAttrs = secondAttrs
+                self.refreshFastTapState()
             }
         }
     }
@@ -454,7 +549,9 @@ public final class InputFocusMonitor {
         }
     }
 
-    private func evaluateTypingKeyDown(keyCode: UInt16, flags: CGEventFlags) -> KeyInterceptDecision {
+    private func resolveInterceptedTypingKey(keyCode: UInt16, flags: CGEventFlags) -> (() async -> Void)? {
+        defer { refreshFastTapState() }
+
         let hasCmdCtrlOrOpt = flags.contains(.maskCommand)
             || flags.contains(.maskControl)
             || flags.contains(.maskAlternate)
@@ -462,56 +559,39 @@ public final class InputFocusMonitor {
             keyCode: keyCode,
             hasCommandControlOrOption: hasCmdCtrlOrOpt
         ) else {
-            return .passThrough
+            return nil
         }
 
-        // Fast O(1) path when already focused in an editable input:
-        // confirm real typing once per session without ever intercepting or delaying the keystroke.
         if stateMachine.isInEditableInput {
             if stateMachine.markTypingConfirmedInActiveInput() {
                 onConfirmedTypingInActiveInput?()
             }
-            return .passThrough
+            return nil
         }
 
-        guard isTypingKeyTriggerEnabled || !stateMachine.hasConfirmedTypingInSession else {
-            return .passThrough
+        guard isTypingKeyTriggerEnabled else {
+            return nil
         }
 
         guard let frontApp = NSWorkspace.shared.frontmostApplication,
               let bundleID = frontApp.bundleIdentifier,
               bundleID != selfBundleID else {
-            return .passThrough
+            return nil
         }
 
         let pid = frontApp.processIdentifier
         let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
-
-        // Pure in-memory lookup: NEVER perform synchronous AX IPC inside CGEventTap.
         let attrs = (activePID == pid) ? cachedFocusedAttrs : nil
-        if activePID == pid && cachedFocusedAttrs == nil && focusProbeTask == nil {
-            scheduleFocusPreCache(bundleID: bundleID, pid: pid)
-        }
-
-        let isTypingTarget = InputElementClassifier.allowsKeyboardTypingTrigger(
+        guard InputElementClassifier.allowsKeyboardTypingTrigger(
             focusedAttrs: attrs,
             isSupportedBrowser: isBrowser
-        )
-        guard isTypingTarget else {
-            return .passThrough
-        }
-
-        // When first-keystroke auto-switch is disabled by user preference, still confirm real typing
-        // for accurate `.rememberLast` memory without intercepting the key.
-        if !isTypingKeyTriggerEnabled {
-            _ = stateMachine.typingKeyPressed(isTypingTarget: true, needsLanguageSwitch: false)
-            onConfirmedTypingInActiveInput?()
-            return .passThrough
+        ) else {
+            return nil
         }
 
         let roleLabel = attrs?.role ?? "opaque"
         guard let check = onTypingKeyCheck else {
-            return .passThrough
+            return nil
         }
 
         let switchClosure: (() async -> String)?
@@ -526,11 +606,11 @@ public final class InputFocusMonitor {
             needsLanguageSwitch: switchClosure != nil
         )
         guard action == .interceptAndSwitch, let perform = switchClosure else {
-            return .passThrough
+            return nil
         }
 
         let appName = frontApp.localizedName ?? bundleID
-        return .interceptAndSwitch { [weak self] in
+        return { [weak self] in
             let start = ContinuousClock.now
             let outcome = await perform()
             let elapsed = start.duration(to: .now)
@@ -538,6 +618,7 @@ public final class InputFocusMonitor {
             let summary = "\(appName) · key[\(roleLabel)] → \(outcome) (\(ms)ms)"
             Self.logger.info("\(summary, privacy: .public)")
             self?.onDiagnosticEvent?(summary)
+            self?.refreshFastTapState()
         }
     }
 
@@ -568,10 +649,10 @@ public final class InputFocusMonitor {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled else { return }
-                if AXIsProcessTrusted() {
+                if AccessibilityTrust.isFullyTrusted() {
                     self.permissionPollTask = nil
                     self.keyboardTap.isAccessibilityTrusted = true
-                    Self.logger.info("Accessibility permission became granted; restarting monitors")
+                    Self.logger.info("Accessibility+PostEvent permission became granted; restarting monitors")
                     self.restartMouseMonitor()
                     self.onAccessibilityBecameGranted?()
                     return
@@ -767,6 +848,7 @@ public final class InputFocusMonitor {
             Self.logger.debug("Click ignored: app=\(bundleID, privacy: .public) hit=\(probe.hitRole ?? "nil", privacy: .public) focused=\(probe.focusedRole ?? "nil", privacy: .public) editable=\(probe.focusedEditable) iBeam=\(isIBeam) same=\(probe.isSameElementAsActive)")
             onDiagnosticEvent?(detail)
         }
+        refreshFastTapState()
     }
 
     private func handleAXFocusChanged() {
@@ -872,6 +954,7 @@ public final class InputFocusMonitor {
                     self.onDiagnosticEvent?("\(appName) · focus[\(roleLabel)] · \(L10n.tr("diag.ignored"))")
                 }
             }
+            self.refreshFastTapState()
         }
     }
 

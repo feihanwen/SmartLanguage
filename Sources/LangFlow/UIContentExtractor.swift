@@ -70,7 +70,7 @@ public final class UIContentExtractor: @unchecked Sendable {
         isBrowser: Bool,
         focusedElement: AXUIElement? = nil
     ) async -> String {
-        guard AXIsProcessTrusted() else { return "" }
+        guard AccessibilityTrust.isFullyTrusted() else { return "" }
         let focusedBox = UncheckedSendableBox(value: focusedElement)
         return await withCheckedContinuation { continuation in
             queue.async {

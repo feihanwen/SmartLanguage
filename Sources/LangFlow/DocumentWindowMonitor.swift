@@ -68,7 +68,7 @@ public final class DocumentWindowMonitor {
         activePID = pid
         lastReportedIdentity = nil
 
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityTrust.isFullyTrusted() else {
             return
         }
 
@@ -146,14 +146,14 @@ public final class DocumentWindowMonitor {
     /// Background-queue AX lookup of the active native document identity.
     /// Returns `nil` when focused window is a dialog/sheet or unsupported app.
     public func fetchDocumentIdentityNow() async -> DocumentIdentity? {
-        guard AXIsProcessTrusted(), let bundleID = activeBundleID, let pid = activePID else {
+        guard AccessibilityTrust.isFullyTrusted(), let bundleID = activeBundleID, let pid = activePID else {
             return nil
         }
         return await Self.fetchDocumentIdentity(bundleID: bundleID, pid: pid, existingAppElement: axAppElement)
     }
 
     public func refreshNow(forceEmit: Bool = false) {
-        guard AXIsProcessTrusted(), let bundleID = activeBundleID, let pid = activePID else {
+        guard AccessibilityTrust.isFullyTrusted(), let bundleID = activeBundleID, let pid = activePID else {
             return
         }
         refreshTask?.cancel()
@@ -193,7 +193,7 @@ public final class DocumentWindowMonitor {
 
     /// Async background-queue utility for BrowserMonitor / SwitchCoordinator to grab the front browser window's title via AX.
     public static func fetchFocusedWindowTitle(forPID pid: pid_t) async -> String? {
-        guard AXIsProcessTrusted() else { return nil }
+        guard AccessibilityTrust.isFullyTrusted() else { return nil }
         return await withCheckedContinuation { continuation in
             axQueue.async {
                 continuation.resume(returning: focusedWindowTitleSync(forPID: pid))
@@ -312,7 +312,7 @@ public final class DocumentWindowMonitor {
     }
 
     private func startMouseUpMonitor() {
-        guard AXIsProcessTrusted(), mouseUpMonitor == nil else { return }
+        guard AccessibilityTrust.isFullyTrusted(), mouseUpMonitor == nil else { return }
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let bundleID = self.activeBundleID else { return }

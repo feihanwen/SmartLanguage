@@ -30,6 +30,21 @@ if [[ ! -f "${EXECUTABLE_PATH}" ]]; then
     exit 1
 fi
 
+if pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
+    echo "Stopping running ${APP_NAME} instance before replacing bundle..."
+    osascript -e "tell application \"${APP_NAME}\" to quit" >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if ! pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.2
+    done
+    if pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
+        pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
+        sleep 0.3
+    fi
+fi
+
 echo "Assembling ${APP_BUNDLE}..."
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
@@ -159,9 +174,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.2</string>
+    <string>1.2.3</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

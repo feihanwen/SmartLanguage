@@ -340,7 +340,7 @@ public final class DocumentContentExtractor {
         fallbackTitle: String,
         jsBlocked: Bool = false
     ) async -> ExtractedDocumentSample {
-        let trusted = AXIsProcessTrusted()
+        let trusted = AccessibilityTrust.isFullyTrusted()
         return await withCheckedContinuation { continuation in
             Self.axQueue.async {
                 let sample = Self.extractBrowserAXFallbackSync(

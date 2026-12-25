@@ -10,6 +10,15 @@ struct UncheckedSendableBox<Value>: @unchecked Sendable {
     let value: Value
 }
 
+enum AccessibilityTrust {
+    /// Returns true only when BOTH Accessibility API trust and PostEvent (CGEventTap) access are granted.
+    /// Catches stale ad-hoc code-signature (cdhash mismatch) states where `AXIsProcessTrusted()` still
+    /// reports true even though `tccd` denies `kTCCServicePostEvent`.
+    static func isFullyTrusted() -> Bool {
+        AXIsProcessTrusted() && CGPreflightPostEventAccess()
+    }
+}
+
 enum AXElementHelper {
     static func copyElement(
         from element: AXUIElement,
