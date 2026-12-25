@@ -827,3 +827,53 @@ public enum NotchAnchorClamper {
         return (clampedMinX, clampedMaxX)
     }
 }
+
+public enum EventTapTimeoutAction: Equatable, Sendable {
+    case reenableAfter(delaySeconds: TimeInterval)
+    case tripCircuit(cooldownSeconds: TimeInterval)
+}
+
+public struct EventTapCircuitBreaker: Equatable, Sendable {
+    public let windowSeconds: TimeInterval
+    public let maxTimeoutsInWindow: Int
+    public let cooldownSeconds: TimeInterval
+    public let backoffDelays: [TimeInterval]
+
+    private var recentTimeouts: [TimeInterval] = []
+    public private(set) var circuitOpenUntil: TimeInterval = -.infinity
+
+    public init(
+        windowSeconds: TimeInterval = 30,
+        maxTimeoutsInWindow: Int = 3,
+        cooldownSeconds: TimeInterval = 60,
+        backoffDelays: [TimeInterval] = [0.5, 2.0]
+    ) {
+        self.windowSeconds = windowSeconds
+        self.maxTimeoutsInWindow = max(1, maxTimeoutsInWindow)
+        self.cooldownSeconds = max(0, cooldownSeconds)
+        self.backoffDelays = backoffDelays.isEmpty ? [0.5] : backoffDelays
+    }
+
+    public mutating func recordTimeout(now: TimeInterval) -> EventTapTimeoutAction {
+        recentTimeouts.removeAll { now - $0 > windowSeconds }
+        recentTimeouts.append(now)
+
+        if recentTimeouts.count >= maxTimeoutsInWindow {
+            circuitOpenUntil = now + cooldownSeconds
+            recentTimeouts.removeAll()
+            return .tripCircuit(cooldownSeconds: cooldownSeconds)
+        }
+
+        let delay = backoffDelays[min(recentTimeouts.count - 1, backoffDelays.count - 1)]
+        return .reenableAfter(delaySeconds: delay)
+    }
+
+    public func isCircuitOpen(now: TimeInterval) -> Bool {
+        now < circuitOpenUntil
+    }
+
+    public mutating func reset() {
+        recentTimeouts.removeAll()
+        circuitOpenUntil = -.infinity
+    }
+}

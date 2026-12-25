@@ -5,11 +5,20 @@ import Foundation
 import LangFlowCore
 import os
 
+private struct SendableDocAXBox: @unchecked Sendable {
+    let element: AXUIElement?
+}
+
+private struct SendableDocAXElement: @unchecked Sendable {
+    let element: AXUIElement
+}
+
 @MainActor
 public final class DocumentWindowMonitor {
     public var onDocumentChanged: ((DocumentIdentity?) -> Void)?
 
     private static let logger = Logger(subsystem: "com.langflow.app", category: "doc-window")
+    nonisolated private static let axQueue = DispatchQueue(label: "com.langflow.docwindow.ax", qos: .userInitiated)
 
     private var activeBundleID: String?
     private var activePID: pid_t?
@@ -18,6 +27,8 @@ public final class DocumentWindowMonitor {
     private var axFocusedWindow: AXUIElement?
     nonisolated(unsafe) private var mouseUpMonitor: Any?
     nonisolated(unsafe) private var debounceTask: Task<Void, Never>?
+    nonisolated(unsafe) private var refreshTask: Task<Void, Never>?
+    nonisolated(unsafe) private var windowBindTask: Task<Void, Never>?
 
     private var lastReportedIdentity: DocumentIdentity?
 
@@ -35,6 +46,8 @@ public final class DocumentWindowMonitor {
 
     deinit {
         debounceTask?.cancel()
+        refreshTask?.cancel()
+        windowBindTask?.cancel()
         if let mouseUpMonitor {
             NSEvent.removeMonitor(mouseUpMonitor)
         }
@@ -106,6 +119,10 @@ public final class DocumentWindowMonitor {
     public func detach() {
         debounceTask?.cancel()
         debounceTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        windowBindTask?.cancel()
+        windowBindTask = nil
 
         if let mouseUpMonitor {
             NSEvent.removeMonitor(mouseUpMonitor)
@@ -134,45 +151,85 @@ public final class DocumentWindowMonitor {
         lastReportedIdentity = nil
     }
 
-    /// Synchronous (< 1ms) AX lookup of the active native document identity.
+    /// Background-queue AX lookup of the active native document identity.
     /// Returns `nil` when focused window is a dialog/sheet or unsupported app.
-    public func instantDocumentIdentityNow() -> DocumentIdentity? {
+    public func fetchDocumentIdentityNow() async -> DocumentIdentity? {
         guard AXIsProcessTrusted(), let bundleID = activeBundleID, let pid = activePID else {
             return nil
         }
-        return queryDocumentIdentity(bundleID: bundleID, pid: pid)
+        let existingAppBox = SendableDocAXBox(element: axAppElement)
+        return await withCheckedContinuation { continuation in
+            Self.axQueue.async {
+                let id = Self.queryDocumentIdentitySync(
+                    bundleID: bundleID,
+                    pid: pid,
+                    existingAppElement: existingAppBox.element
+                )
+                continuation.resume(returning: id)
+            }
+        }
     }
 
     public func refreshNow(forceEmit: Bool = false) {
         guard AXIsProcessTrusted(), let bundleID = activeBundleID, let pid = activePID else {
             return
         }
-        let identity = queryDocumentIdentity(bundleID: bundleID, pid: pid)
-        emitIfNeeded(identity: identity, forceEmit: forceEmit)
+        refreshTask?.cancel()
+        let existingAppBox = SendableDocAXBox(element: axAppElement)
+        refreshTask = Task { @MainActor [weak self] in
+            let identity: DocumentIdentity? = await withCheckedContinuation { continuation in
+                Self.axQueue.async {
+                    let id = Self.queryDocumentIdentitySync(
+                        bundleID: bundleID,
+                        pid: pid,
+                        existingAppElement: existingAppBox.element
+                    )
+                    continuation.resume(returning: id)
+                }
+            }
+            guard let self, !Task.isCancelled,
+                  self.activePID == pid,
+                  self.activeBundleID == bundleID else {
+                return
+            }
+            self.emitIfNeeded(identity: identity, forceEmit: forceEmit)
+        }
     }
 
-    /// Utility for BrowserMonitor / SwitchCoordinator to grab the front browser window's title via AX.
-    public static func focusedWindowTitle(forPID pid: pid_t) -> String? {
+    /// Async background-queue utility for BrowserMonitor / SwitchCoordinator to grab the front browser window's title via AX.
+    public static func fetchFocusedWindowTitle(forPID pid: pid_t) async -> String? {
         guard AXIsProcessTrusted() else { return nil }
+        return await withCheckedContinuation { continuation in
+            axQueue.async {
+                continuation.resume(returning: focusedWindowTitleSync(forPID: pid))
+            }
+        }
+    }
+
+    nonisolated static func focusedWindowTitleSync(forPID pid: pid_t) -> String? {
         let appElement = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.12)
+        AXUIElementSetMessagingTimeout(appElement, 0.10)
         guard let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
             ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
             return nil
         }
+        AXUIElementSetMessagingTimeout(window, 0.10)
         return InputFocusMonitor.stringAttribute(window, key: kAXTitleAttribute as String)
     }
 
-    private func queryDocumentIdentity(bundleID: String, pid: pid_t) -> DocumentIdentity? {
-        let appElement = (pid == activePID && axAppElement != nil)
-            ? axAppElement!
-            : AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.15)
+    nonisolated private static func queryDocumentIdentitySync(
+        bundleID: String,
+        pid: pid_t,
+        existingAppElement: AXUIElement?
+    ) -> DocumentIdentity? {
+        let appElement = existingAppElement ?? AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.10)
 
-        guard let window = Self.copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-            ?? Self.copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
+        guard let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
+            ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
             return nil
         }
+        AXUIElementSetMessagingTimeout(window, 0.10)
 
         let subrole = InputFocusMonitor.stringAttribute(window, key: kAXSubroleAttribute as String)
         let title = InputFocusMonitor.stringAttribute(window, key: kAXTitleAttribute as String)
@@ -226,18 +283,33 @@ public final class DocumentWindowMonitor {
 
     private func bindFocusedWindowObserver() {
         unbindFocusedWindowObserver()
-        guard let observer = axObserver, let appElement = axAppElement else { return }
+        windowBindTask?.cancel()
+        guard let appElement = axAppElement, let pid = activePID, let bundleID = activeBundleID else { return }
 
-        guard let window = Self.copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-            ?? Self.copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
-            return
+        let appBox = SendableDocAXElement(element: appElement)
+        windowBindTask = Task { @MainActor [weak self] in
+            let windowBox: SendableDocAXBox = await withCheckedContinuation { continuation in
+                Self.axQueue.async {
+                    AXUIElementSetMessagingTimeout(appBox.element, 0.10)
+                    let win = Self.copyAXElement(from: appBox.element, attribute: kAXFocusedWindowAttribute as String)
+                        ?? Self.copyAXElement(from: appBox.element, attribute: kAXMainWindowAttribute as String)
+                    continuation.resume(returning: SendableDocAXBox(element: win))
+                }
+            }
+            guard let self, !Task.isCancelled,
+                  self.activePID == pid,
+                  self.activeBundleID == bundleID,
+                  let observer = self.axObserver,
+                  let window = windowBox.element else {
+                return
+            }
+            self.unbindFocusedWindowObserver()
+            let selfPointer = Unmanaged.passUnretained(self).toOpaque()
+            for notification in Self.windowNotifications {
+                AXObserverAddNotification(observer, window, notification as CFString, selfPointer)
+            }
+            self.axFocusedWindow = window
         }
-
-        let selfPointer = Unmanaged.passUnretained(self).toOpaque()
-        for notification in Self.windowNotifications {
-            AXObserverAddNotification(observer, window, notification as CFString, selfPointer)
-        }
-        axFocusedWindow = window
     }
 
     private func unbindFocusedWindowObserver() {
@@ -264,7 +336,8 @@ public final class DocumentWindowMonitor {
         }
     }
 
-    private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+    nonisolated private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(element, 0.10)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
               let value,

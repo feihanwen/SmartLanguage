@@ -11,7 +11,7 @@
 ネイティブ Swift · **メモリ約 23 MB · CPU 0.1% · GPU 0%** · 完全ローカル・テレメトリなし
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.2%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.2.1%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#プライバシー)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -63,7 +63,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 **方法 3：手動ダウンロード**
 
-1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`SmartLanguage_v1.2_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
+1. [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) から **`SmartLanguage_v1.2.1_arm64.dmg`** をダウンロード（macOS 14.0+、Apple Silicon）。
 2. `.dmg` を開き、`SmartLanguage.app` を「アプリケーション」へドラッグ。
 3. 初回起動時に警告が出る場合は、**右クリック → 開く**、または以下を実行：
    ```bash

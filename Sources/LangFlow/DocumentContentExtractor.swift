@@ -244,9 +244,10 @@ private final class CompiledDocumentScriptRunner: @unchecked Sendable {
 @MainActor
 public final class DocumentContentExtractor {
     private static let logger = Logger(subsystem: "com.langflow.app", category: "doc-extract")
+    nonisolated private static let axQueue = DispatchQueue(label: "com.langflow.docextract.ax", qos: .utility)
     private let scriptRunner = CompiledDocumentScriptRunner()
 
-    private static let googleDocsUIChrome: Set<String> = [
+    nonisolated private static let googleDocsUIChrome: Set<String> = [
         "file", "edit", "view", "insert", "format", "tools", "extensions", "help",
         "share", "editing", "suggesting", "viewing", "comments", "outline", "tabs",
         "google docs", "google slides", "google sheets", "star", "move", "see document status",
@@ -281,7 +282,7 @@ public final class DocumentContentExtractor {
                     pid: pid
                 )
             }
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
         case .googleSlides:
             if let browser {
                 return await extractGoogleSlidesSample(
@@ -291,7 +292,7 @@ public final class DocumentContentExtractor {
                     pid: pid
                 )
             }
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
         case .googleSheets:
             return ExtractedDocumentSample(text: "", isTitleOnly: true, source: .browserAXFallback)
         }
@@ -321,7 +322,7 @@ public final class DocumentContentExtractor {
             }
         }
         // Only fall back to filename/title if we have a real name (avoid "Document1" falsely triggering EN)
-        if isMeaningfulTitle(fallbackTitle) {
+        if Self.isMeaningfulTitle(fallbackTitle) {
             return ExtractedDocumentSample(text: fallbackTitle, isTitleOnly: true, source: .wordAppleScript)
         }
         return ExtractedDocumentSample(text: "", isTitleOnly: false, source: .wordAppleScript)
@@ -338,7 +339,7 @@ public final class DocumentContentExtractor {
                 )
             }
         }
-        if isMeaningfulTitle(fallbackTitle) {
+        if Self.isMeaningfulTitle(fallbackTitle) {
             return ExtractedDocumentSample(text: fallbackTitle, isTitleOnly: true, source: .powerPointAppleScript)
         }
         return ExtractedDocumentSample(text: "", isTitleOnly: false, source: .powerPointAppleScript)
@@ -353,7 +354,7 @@ public final class DocumentContentExtractor {
         pid: pid_t
     ) async -> ExtractedDocumentSample {
         guard let docID, !docID.isEmpty else {
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
         }
 
         let step1JS = Self.googleDocsStep1JS(docID: docID)
@@ -407,14 +408,14 @@ public final class DocumentContentExtractor {
                     )
                 }
             }
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: false)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: false)
 
         case .failure(let error):
             let blocked = Self.isJavaScriptDisabledError(error)
             if blocked {
                 Self.logger.info("Browser JS via Apple Events disabled for \(browser.bundleIdentifier, privacy: .public); using AX fallback")
             }
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
         }
     }
 
@@ -425,7 +426,7 @@ public final class DocumentContentExtractor {
         pid: pid_t
     ) async -> ExtractedDocumentSample {
         guard let docID, !docID.isEmpty else {
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
         }
 
         let step1JS = Self.googleSlidesStep1JS(docID: docID)
@@ -460,11 +461,11 @@ public final class DocumentContentExtractor {
                     )
                 }
             }
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: false)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: false)
 
         case .failure(let error):
             let blocked = Self.isJavaScriptDisabledError(error)
-            return extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
+            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
         }
     }
 
@@ -472,17 +473,39 @@ public final class DocumentContentExtractor {
         pid: pid_t,
         fallbackTitle: String,
         jsBlocked: Bool = false
+    ) async -> ExtractedDocumentSample {
+        let trusted = AXIsProcessTrusted()
+        return await withCheckedContinuation { continuation in
+            Self.axQueue.async {
+                let sample = Self.extractBrowserAXFallbackSync(
+                    pid: pid,
+                    fallbackTitle: fallbackTitle,
+                    jsBlocked: jsBlocked,
+                    isTrusted: trusted
+                )
+                continuation.resume(returning: sample)
+            }
+        }
+    }
+
+    nonisolated private static func extractBrowserAXFallbackSync(
+        pid: pid_t,
+        fallbackTitle: String,
+        jsBlocked: Bool,
+        isTrusted: Bool
     ) -> ExtractedDocumentSample {
+        let deadline = CFAbsoluteTimeGetCurrent() + 0.25
         var collectedTexts: [String] = []
         var totalChars = 0
 
-        if AXIsProcessTrusted() {
+        if isTrusted {
             let appElement = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appElement, 0.15)
+            AXUIElementSetMessagingTimeout(appElement, 0.10)
             if let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
                 ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) {
-                if let webArea = findWebArea(in: window) {
-                    collectAXContentTexts(from: webArea, into: &collectedTexts, totalChars: &totalChars)
+                AXUIElementSetMessagingTimeout(window, 0.10)
+                if let webArea = findWebArea(in: window, deadline: deadline) {
+                    collectAXContentTexts(from: webArea, into: &collectedTexts, totalChars: &totalChars, deadline: deadline)
                 }
             }
         }
@@ -497,9 +520,11 @@ public final class DocumentContentExtractor {
             )
         }
 
-        let windowTitle = DocumentWindowMonitor.focusedWindowTitle(forPID: pid)
-            .flatMap { DocumentURLParser.cleanGoogleDocumentTitle($0) }
-            ?? fallbackTitle
+        let windowTitle = (isTrusted && CFAbsoluteTimeGetCurrent() < deadline)
+            ? (DocumentWindowMonitor.focusedWindowTitleSync(forPID: pid)
+                .flatMap { DocumentURLParser.cleanGoogleDocumentTitle($0) }
+                ?? fallbackTitle)
+            : fallbackTitle
         if isMeaningfulTitle(windowTitle) {
             return ExtractedDocumentSample(
                 text: windowTitle,
@@ -575,7 +600,7 @@ public final class DocumentContentExtractor {
 
     // MARK: - AX Helpers
 
-    private func isMeaningfulTitle(_ title: String) -> Bool {
+    nonisolated private static func isMeaningfulTitle(_ title: String) -> Bool {
         let lower = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !lower.isEmpty else { return false }
         let generic: Set<String> = [
@@ -590,12 +615,14 @@ public final class DocumentContentExtractor {
         return true
     }
 
-    private func findWebArea(in window: AXUIElement) -> AXUIElement? {
+    nonisolated private static func findWebArea(in window: AXUIElement, deadline: CFAbsoluteTime) -> AXUIElement? {
         var queue: [(AXUIElement, Int)] = [(window, 0)]
         var visited = 0
         while !queue.isEmpty && visited < 50 {
+            if CFAbsoluteTimeGetCurrent() >= deadline { break }
             let (node, depth) = queue.removeFirst()
             visited += 1
+            AXUIElementSetMessagingTimeout(node, 0.10)
             let role = InputFocusMonitor.stringAttribute(node, key: kAXRoleAttribute as String)
             if role == "AXWebArea" {
                 return node
@@ -613,7 +640,7 @@ public final class DocumentContentExtractor {
         return nil
     }
 
-    private func collectAXContentTexts(from root: AXUIElement, into out: inout [String], totalChars: inout Int) {
+    nonisolated private static func collectAXContentTexts(from root: AXUIElement, into out: inout [String], totalChars: inout Int, deadline: CFAbsoluteTime) {
         var queue: [(AXUIElement, Int)] = [(root, 0)]
         var visited = 0
         let maxNodes = 80
@@ -621,15 +648,17 @@ public final class DocumentContentExtractor {
         let maxChars = 1500
 
         while !queue.isEmpty && visited < maxNodes && totalChars < maxChars {
+            if CFAbsoluteTimeGetCurrent() >= deadline { break }
             let (node, depth) = queue.removeFirst()
             visited += 1
+            AXUIElementSetMessagingTimeout(node, 0.10)
             let role = InputFocusMonitor.stringAttribute(node, key: kAXRoleAttribute as String)
 
             if role == "AXStaticText" || role == "AXHeading" || role == "AXTextArea" {
                 if let value = InputFocusMonitor.stringAttribute(node, key: kAXValueAttribute as String)
                     ?? InputFocusMonitor.stringAttribute(node, key: kAXTitleAttribute as String) {
                     let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.count >= 2 && !Self.googleDocsUIChrome.contains(trimmed.lowercased()) {
+                    if trimmed.count >= 2 && !googleDocsUIChrome.contains(trimmed.lowercased()) {
                         out.append(trimmed)
                         totalChars += trimmed.count
                     }
@@ -648,7 +677,8 @@ public final class DocumentContentExtractor {
         }
     }
 
-    private func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+    nonisolated private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(element, 0.10)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
               let value,
@@ -658,7 +688,8 @@ public final class DocumentContentExtractor {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
-    private func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
+    nonisolated private static func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
+        AXUIElementSetMessagingTimeout(element, 0.10)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
               let array = value as? NSArray else {

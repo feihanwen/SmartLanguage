@@ -84,6 +84,8 @@ public final class SwitchCoordinator: ObservableObject {
         floatingIndicatorController: FloatingIndicatorController? = nil
     ) {
         self.ruleStore = ruleStore
+        // Set process-wide default AX messaging timeout so child AXUIElement IPC never stalls for 6s
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
         let loadedConfig = ruleStore.load()
         L10n.setLanguage(loadedConfig.appLanguage)
         var initialMemory = BoundedContextMemory(persistedAppEntries: ruleStore.loadMemory())
@@ -111,6 +113,7 @@ public final class SwitchCoordinator: ObservableObject {
         self.floatingIndicatorController = floatingIndicatorController ?? FloatingIndicatorController()
 
         self.inputFocusMonitor.isTypingKeyTriggerEnabled = self.config.typingKeyTriggerEnabled
+        self.inputFocusMonitor.updateAccessibilityTrusted(self.permissionManager.isAccessibilityGranted)
         self.isDeepCursorIndicatorDisabled = SystemCursorIndicatorManager.isRedesignedCursorFeatureFlagDisabled()
         if self.config.hideNativeMenuBarInputIndicator {
             self.managedNativeMenuBarIndicatorHidden = true
@@ -181,9 +184,9 @@ public final class SwitchCoordinator: ObservableObject {
 
             let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalizedURL = trimmed.isEmpty ? nil : trimmed
-            let windowTitle = normalizedURL != nil ? DocumentWindowMonitor.focusedWindowTitle(forPID: app.pid) : nil
+            // Parse immediately without synchronous AX IPC; refine display name asynchronously if needed
             let newDocIdentity = normalizedURL.flatMap {
-                DocumentURLParser.parse(urlString: $0, browserBundleID: browser.bundleIdentifier, windowTitle: windowTitle)
+                DocumentURLParser.parse(urlString: $0, browserBundleID: browser.bundleIdentifier, windowTitle: nil)
             }
 
             let didURLChange = (normalizedURL != self.currentBrowserURL)
@@ -202,6 +205,27 @@ public final class SwitchCoordinator: ObservableObject {
             self.currentDocumentIdentity = newDocIdentity
             self.currentDocumentDetection = newDocIdentity.flatMap { self.documentDetectionCache.cachedResult(for: $0.contextKey) }
             self.updateActiveContextKey(didChangeContext: didURLChange || didDocChange)
+
+            if let newDocIdentity, let normalizedURL {
+                let targetPID = app.pid
+                let targetBundleID = browser.bundleIdentifier
+                let targetDocKey = newDocIdentity.contextKey
+                Task { @MainActor [weak self] in
+                    guard let title = await DocumentWindowMonitor.fetchFocusedWindowTitle(forPID: targetPID),
+                          let self,
+                          self.frontmostApp?.bundleIdentifier == targetBundleID,
+                          self.currentBrowserURL == normalizedURL,
+                          self.currentDocumentIdentity?.contextKey == targetDocKey,
+                          let refined = DocumentURLParser.parse(
+                              urlString: normalizedURL,
+                              browserBundleID: targetBundleID,
+                              windowTitle: title
+                          ) else {
+                        return
+                    }
+                    self.currentDocumentIdentity = refined
+                }
+            }
 
             // Never switch language immediately on tab switch — only reset input session so
             // the next click/focus/first-keystroke inside an input field applies the new site/doc rule.
@@ -254,9 +278,9 @@ public final class SwitchCoordinator: ObservableObject {
             }
         }
 
-        inputFocusMonitor.onTypingKeyCheck = { [weak self] bundleID, pid, element, roleLabel in
+        inputFocusMonitor.onTypingKeyCheck = { [weak self] bundleID, pid, roleLabel in
             guard let self else { return .noSwitchNeeded }
-            return self.handleTypingKeyCheck(bundleID: bundleID, pid: pid, element: element, roleLabel: roleLabel)
+            return self.handleTypingKeyCheck(bundleID: bundleID, pid: pid, roleLabel: roleLabel)
         }
 
         inputFocusMonitor.onConfirmedTypingInActiveInput = { [weak self] in
@@ -293,6 +317,7 @@ public final class SwitchCoordinator: ObservableObject {
 
         permissionManager.onPermissionChanged = { [weak self] granted in
             guard let self else { return }
+            self.inputFocusMonitor.updateAccessibilityTrusted(granted)
             if granted {
                 self.reattachMonitorsIfNeeded()
             } else {
@@ -522,10 +547,13 @@ public final class SwitchCoordinator: ObservableObject {
         }
     }
 
-    private func handleTypingKeyCheck(bundleID: String, pid: pid_t, element: AXUIElement?, roleLabel: String) -> TypingKeyResolution {
+    /// Pure in-memory resolution for CGEventTap callbacks:
+    /// ZERO AX IPC, ZERO synchronous monitor attach, ZERO AppleScript.
+    private func handleTypingKeyCheck(bundleID: String, pid: pid_t, roleLabel: String) -> TypingKeyResolution {
         guard !isPaused else { return .noSwitchNeeded }
 
-        // Ensure frontmostApp stays in sync if fast switching raced ahead of notification
+        // Ensure frontmostApp stays in sync in memory if fast switching raced ahead of notification,
+        // and schedule monitor attachment asynchronously off the event tap callback.
         if frontmostApp?.bundleIdentifier != bundleID {
             contextMemory.leaveCurrentContext(currentSourceID: inputSourceManager.currentInputSource?.id)
             let running = NSRunningApplication(processIdentifier: pid) ?? NSWorkspace.shared.frontmostApplication
@@ -536,42 +564,31 @@ public final class SwitchCoordinator: ObservableObject {
             currentBrowserDomain = nil
             currentDocumentIdentity = nil
             currentDocumentDetection = nil
-            if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), config.browserRulesEnabled {
-                browserMonitor.attach(to: browser, pid: pid)
-            } else {
-                browserMonitor.detach()
-            }
-            if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
-                documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: pid)
-            } else {
-                documentWindowMonitor.detach()
-            }
-        }
-
-        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
-        var urlToUse = currentBrowserURL
-        if isBrowser && config.browserRulesEnabled {
-            if let instant = browserMonitor.instantURLNow(focusedElement: element) {
-                let trimmed = instant.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    currentBrowserURL = trimmed
-                    currentBrowserDomain = URLRuleMatcher.extractHost(from: trimmed)
-                    urlToUse = trimmed
+            Task { @MainActor [weak self] in
+                guard let self, self.frontmostApp?.pid == pid else { return }
+                if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), self.config.browserRulesEnabled {
+                    self.browserMonitor.attach(to: browser, pid: pid)
+                } else {
+                    self.browserMonitor.detach()
+                }
+                if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
+                    self.documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: pid)
+                } else {
+                    self.documentWindowMonitor.detach()
                 }
             }
         }
 
-        // Synchronous-only document lookup (never block CGEventTap on AppleScript)
+        let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
+        let urlToUse = isBrowser && config.browserRulesEnabled ? currentBrowserURL : nil
+
+        // Pure-string document lookup from cached URL/identity (never call AX or AppleScript in CGEventTap)
         var docIdentity = currentDocumentIdentity
         if isBrowser && config.browserRulesEnabled, let urlToUse {
             let parsedDoc = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: bundleID, windowTitle: nil)
             if let parsedDoc {
                 if parsedDoc.contextKey != docIdentity?.contextKey {
-                    docIdentity = DocumentURLParser.parse(
-                        urlString: urlToUse,
-                        browserBundleID: bundleID,
-                        windowTitle: DocumentWindowMonitor.focusedWindowTitle(forPID: pid)
-                    ) ?? parsedDoc
+                    docIdentity = parsedDoc
                     currentDocumentIdentity = docIdentity
                     currentDocumentDetection = docIdentity.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
                 }
@@ -579,14 +596,6 @@ public final class SwitchCoordinator: ObservableObject {
                 docIdentity = nil
                 currentDocumentIdentity = nil
                 currentDocumentDetection = nil
-            }
-        } else if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
-            if let instantDoc = documentWindowMonitor.instantDocumentIdentityNow() {
-                if instantDoc.contextKey != docIdentity?.contextKey {
-                    docIdentity = instantDoc
-                    currentDocumentIdentity = instantDoc
-                    currentDocumentDetection = documentDetectionCache.cachedResult(for: instantDoc.contextKey)
-                }
             }
         }
 
@@ -691,15 +700,7 @@ public final class SwitchCoordinator: ObservableObject {
         var urlToUse: String? = nil
 
         if isBrowser && config.browserRulesEnabled {
-            let hasEnabledURLRules = config.urlRules.contains { $0.isEnabled }
-            let resolved: String?
-            if hasEnabledURLRules {
-                resolved = await browserMonitor.resolveCurrentURLNow(focusedElement: element)
-            } else if let instant = browserMonitor.instantURLNow(focusedElement: element) {
-                resolved = instant
-            } else {
-                resolved = await browserMonitor.resolveCurrentURLNow(focusedElement: element)
-            }
+            let resolved = await browserMonitor.resolveCurrentURLNow(focusedElement: element)
             if let resolved {
                 guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier else { return }
                 let trimmed = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -714,10 +715,12 @@ public final class SwitchCoordinator: ObservableObject {
         // Resolve current document identity (Google Docs/Slides/Sheets or Word/PPT)
         var docIdentity: DocumentIdentity? = nil
         if isBrowser && config.browserRulesEnabled, let urlToUse {
-            let windowTitle = DocumentWindowMonitor.focusedWindowTitle(forPID: app.pid)
+            let windowTitle = await DocumentWindowMonitor.fetchFocusedWindowTitle(forPID: app.pid)
+            guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier else { return }
             docIdentity = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: app.bundleIdentifier, windowTitle: windowTitle)
         } else if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: app.bundleIdentifier) {
-            docIdentity = documentWindowMonitor.instantDocumentIdentityNow() ?? currentDocumentIdentity
+            docIdentity = await documentWindowMonitor.fetchDocumentIdentityNow() ?? currentDocumentIdentity
+            guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier else { return }
         }
 
         if docIdentity?.contextKey != currentDocumentIdentity?.contextKey {

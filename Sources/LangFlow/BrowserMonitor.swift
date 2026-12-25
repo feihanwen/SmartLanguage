@@ -6,6 +6,14 @@ import Foundation
 import LangFlowCore
 import os
 
+private struct SendableBrowserAXBox: @unchecked Sendable {
+    let element: AXUIElement?
+}
+
+private struct SendableBrowserAXElement: @unchecked Sendable {
+    let element: AXUIElement
+}
+
 /// Runs cached AppleScripts on a background queue so the UI never freezes.
 private final class CompiledScriptRunner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.langflow.applescript", qos: .userInitiated)
@@ -158,8 +166,13 @@ public final class BrowserMonitor {
     private var lastReportedURL: String?
     private var lastAppleScriptFetchTime: TimeInterval = -.infinity
     private var isAppleScriptInFlight: Bool = false
+    private var isAXProbeInFlight: Bool = false
+    private var pendingAXProbeForceEmit: Bool = false
     nonisolated(unsafe) private var trailingTask: Task<Void, Never>?
+    nonisolated(unsafe) private var axProbeTask: Task<Void, Never>?
+    nonisolated(unsafe) private var windowBindTask: Task<Void, Never>?
 
+    private let axQueue = DispatchQueue(label: "com.langflow.browser.ax", qos: .userInitiated)
     private let scriptRunner = CompiledScriptRunner()
     private let throttleInterval: TimeInterval = 0.08
 
@@ -178,6 +191,8 @@ public final class BrowserMonitor {
 
     deinit {
         trailingTask?.cancel()
+        axProbeTask?.cancel()
+        windowBindTask?.cancel()
         if let mouseUpMonitor {
             NSEvent.removeMonitor(mouseUpMonitor)
         }
@@ -210,18 +225,23 @@ public final class BrowserMonitor {
         }
 
         let appElement = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.25)
-        _ = AXUIElementSetAttributeValue(
-            appElement,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue
-        )
-        if browser.scriptKind == .chromium {
+        AXUIElementSetMessagingTimeout(appElement, 0.15)
+        let appBox = SendableBrowserAXElement(element: appElement)
+        let isChromium = (browser.scriptKind == .chromium)
+        axQueue.async {
+            AXUIElementSetMessagingTimeout(appBox.element, 0.15)
             _ = AXUIElementSetAttributeValue(
-                appElement,
-                "AXEnhancedUserInterface" as CFString,
+                appBox.element,
+                "AXManualAccessibility" as CFString,
                 kCFBooleanTrue
             )
+            if isChromium {
+                _ = AXUIElementSetAttributeValue(
+                    appBox.element,
+                    "AXEnhancedUserInterface" as CFString,
+                    kCFBooleanTrue
+                )
+            }
         }
 
         var observer: AXObserver?
@@ -260,6 +280,12 @@ public final class BrowserMonitor {
     public func detach() {
         trailingTask?.cancel()
         trailingTask = nil
+        axProbeTask?.cancel()
+        axProbeTask = nil
+        windowBindTask?.cancel()
+        windowBindTask = nil
+        isAXProbeInFlight = false
+        pendingAXProbeForceEmit = false
 
         stopBrowserMouseUpMonitor()
 
@@ -326,35 +352,51 @@ public final class BrowserMonitor {
         triggerURLCheck(forceEmit: true, confirmWithAppleScript: true)
     }
 
-    /// Fast synchronous Layer 1 AX-only URL lookup (never blocks on AppleScript).
-    public func instantURLNow(focusedElement: AXUIElement?) -> String? {
-        guard AXIsProcessTrusted(), let browser = activeBrowser, let pid = activePID else {
-            return nil
+    /// Pure in-memory cached URL lookup (safe to call from CGEventTap / main thread).
+    public func cachedURLNow() -> String? {
+        lastReportedURL
+    }
+
+    /// Background-queue Layer 1 AX URL lookup with strict wall-clock deadline and per-element timeout.
+    public func fetchInstantURL(from focusedElement: AXUIElement?, pid: pid_t, browser: SupportedBrowser) async -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        let focusedBox = SendableBrowserAXBox(element: focusedElement)
+        let existingAppBox = SendableBrowserAXBox(element: (pid == activePID) ? axAppElement : nil)
+        return await withCheckedContinuation { continuation in
+            axQueue.async {
+                let deadline = CFAbsoluteTimeGetCurrent() + 0.12
+                let result = Self.instantURLSync(
+                    from: focusedBox.element,
+                    existingAppElement: existingAppBox.element,
+                    pid: pid,
+                    browser: browser,
+                    deadline: deadline
+                )
+                continuation.resume(returning: result)
+            }
         }
-        guard let instant = instantURL(from: focusedElement, pid: pid, browser: browser) else {
-            return nil
-        }
-        emitIfNeeded(urlString: instant, browser: browser, forceEmit: false)
-        return instant
     }
 
     /// Layer 1 + Layer 3 resolution specifically for input-focus events.
-    /// Returns the URL of the active tab in < 1ms when AXURL is available on the focused element's AXWebArea.
+    /// Runs Layer 1 AX lookup off the main thread with deadline before falling back to AppleScript.
     public func resolveCurrentURLNow(focusedElement: AXUIElement?) async -> String? {
         guard let browser = activeBrowser, let pid = activePID else {
             return nil
         }
 
-        if AXIsProcessTrusted(),
-           let instant = instantURL(from: focusedElement, pid: pid, browser: browser) {
-            emitIfNeeded(urlString: instant, browser: browser, forceEmit: false)
+        if let instant = await fetchInstantURL(from: focusedElement, pid: pid, browser: browser) {
+            if activePID == pid && activeBrowser == browser {
+                emitIfNeeded(urlString: instant, browser: browser, forceEmit: false)
+            }
             return instant
         }
 
         if case .success(let raw) = await scriptRunner.fetchURL(for: browser) {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                emitIfNeeded(urlString: trimmed, browser: browser, forceEmit: false)
+                if activePID == pid && activeBrowser == browser {
+                    emitIfNeeded(urlString: trimmed, browser: browser, forceEmit: false)
+                }
                 return trimmed
             }
         }
@@ -362,52 +404,76 @@ public final class BrowserMonitor {
         return lastReportedURL
     }
 
-    /// Layer 1: Synchronous (< 1ms) AX URL extraction from focused element, AXDocument, address bar, or AXWebArea.
-    public func instantURL(from focusedElement: AXUIElement?, pid: pid_t, browser: SupportedBrowser) -> String? {
+    /// Layer 1: Background-safe AX URL extraction from focused element, AXDocument, address bar, or AXWebArea.
+    nonisolated private static func instantURLSync(
+        from focusedElement: AXUIElement?,
+        existingAppElement: AXUIElement?,
+        pid: pid_t,
+        browser: SupportedBrowser,
+        deadline: CFAbsoluteTime
+    ) -> String? {
         if let focusedElement,
-           let url = InputFocusMonitor.extractWebAreaURL(from: focusedElement) {
+           let url = InputFocusMonitor.extractWebAreaURL(from: focusedElement, deadline: deadline) {
             return url
         }
+        if CFAbsoluteTimeGetCurrent() >= deadline { return nil }
 
-        let appElement = (pid == activePID && axAppElement != nil)
-            ? axAppElement!
-            : AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.15)
+        let appElement = existingAppElement ?? AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.08)
 
         if let focusedEl = copyAXElement(from: appElement, attribute: kAXFocusedUIElementAttribute as String),
-           let url = InputFocusMonitor.extractWebAreaURL(from: focusedEl) {
+           let url = InputFocusMonitor.extractWebAreaURL(from: focusedEl, deadline: deadline) {
             return url
         }
+        if CFAbsoluteTimeGetCurrent() >= deadline { return nil }
 
         guard let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
             ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
             return nil
         }
+        AXUIElementSetMessagingTimeout(window, 0.08)
 
         if let docURL = InputFocusMonitor.urlAttribute(window, key: kAXDocumentAttribute as String),
            let normalized = BrowserURLNormalizer.normalizeCandidateURL(docURL) {
             return normalized
         }
+        if CFAbsoluteTimeGetCurrent() >= deadline { return nil }
 
-        return findURLInWindowTree(window, browser: browser)
+        return findURLInWindowTree(window, browser: browser, deadline: deadline)
     }
 
     // MARK: - Window Observer & Mouse-Up
 
     private func bindFocusedWindowObserver() {
         unbindFocusedWindowObserver()
-        guard let observer = axObserver, let appElement = axAppElement else { return }
+        windowBindTask?.cancel()
+        guard let appElement = axAppElement, let pid = activePID, let browser = activeBrowser else { return }
 
-        guard let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-            ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
-            return
+        let appBox = SendableBrowserAXElement(element: appElement)
+        let queue = axQueue
+        windowBindTask = Task { @MainActor [weak self] in
+            let windowBox: SendableBrowserAXBox = await withCheckedContinuation { continuation in
+                queue.async {
+                    AXUIElementSetMessagingTimeout(appBox.element, 0.10)
+                    let win = Self.copyAXElement(from: appBox.element, attribute: kAXFocusedWindowAttribute as String)
+                        ?? Self.copyAXElement(from: appBox.element, attribute: kAXMainWindowAttribute as String)
+                    continuation.resume(returning: SendableBrowserAXBox(element: win))
+                }
+            }
+            guard let self, !Task.isCancelled,
+                  self.activePID == pid,
+                  self.activeBrowser == browser,
+                  let observer = self.axObserver,
+                  let window = windowBox.element else {
+                return
+            }
+            self.unbindFocusedWindowObserver()
+            let selfPointer = Unmanaged.passUnretained(self).toOpaque()
+            for notification in Self.windowNotifications {
+                AXObserverAddNotification(observer, window, notification as CFString, selfPointer)
+            }
+            self.axFocusedWindow = window
         }
-
-        let selfPointer = Unmanaged.passUnretained(self).toOpaque()
-        for notification in Self.windowNotifications {
-            AXObserverAddNotification(observer, window, notification as CFString, selfPointer)
-        }
-        axFocusedWindow = window
     }
 
     private func unbindFocusedWindowObserver() {
@@ -465,22 +531,53 @@ public final class BrowserMonitor {
     private func triggerURLCheck(forceEmit: Bool, confirmWithAppleScript: Bool) {
         guard let browser = activeBrowser, let pid = activePID else { return }
 
-        // Layer 1: Try instant (< 1ms) AX URL read synchronously first
-        var foundViaAX = false
-        if AXIsProcessTrusted(), let instant = instantURL(from: nil, pid: pid, browser: browser) {
-            foundViaAX = true
-            emitIfNeeded(urlString: instant, browser: browser, forceEmit: forceEmit)
+        // Layer 1: Async coalesced AX probe off the main thread
+        if AXIsProcessTrusted() {
+            if isAXProbeInFlight {
+                if forceEmit {
+                    pendingAXProbeForceEmit = true
+                }
+            } else {
+                isAXProbeInFlight = true
+                pendingAXProbeForceEmit = false
+                let existingAppBox = SendableBrowserAXBox(element: axAppElement)
+                axProbeTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let instant: String? = await withCheckedContinuation { continuation in
+                        self.axQueue.async {
+                            let deadline = CFAbsoluteTimeGetCurrent() + 0.12
+                            let url = Self.instantURLSync(
+                                from: nil,
+                                existingAppElement: existingAppBox.element,
+                                pid: pid,
+                                browser: browser,
+                                deadline: deadline
+                            )
+                            continuation.resume(returning: url)
+                        }
+                    }
+                    self.isAXProbeInFlight = false
+                    let shouldRerunForce = self.pendingAXProbeForceEmit
+                    self.pendingAXProbeForceEmit = false
+                    guard !Task.isCancelled, self.activeBrowser == browser, self.activePID == pid else { return }
+                    if let instant {
+                        self.emitIfNeeded(urlString: instant, browser: browser, forceEmit: forceEmit)
+                    } else if shouldRerunForce {
+                        self.triggerURLCheck(forceEmit: true, confirmWithAppleScript: false)
+                    }
+                }
+            }
         }
 
-        guard confirmWithAppleScript || !foundViaAX else { return }
+        guard confirmWithAppleScript else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
         let elapsed = now - lastAppleScriptFetchTime
 
         if !isAppleScriptInFlight && elapsed >= throttleInterval {
-            runAppleScriptFetch(for: browser, forceEmit: forceEmit && !foundViaAX)
+            runAppleScriptFetch(for: browser, forceEmit: forceEmit)
         } else {
-            scheduleTrailingFetch(for: browser, forceEmit: forceEmit && !foundViaAX)
+            scheduleTrailingFetch(for: browser, forceEmit: forceEmit)
         }
     }
 
@@ -511,11 +608,12 @@ public final class BrowserMonitor {
             self.isAppleScriptInFlight = false
             guard self.activeBrowser == browser else { return }
 
+            let hasValidCachedURL = !(self.lastReportedURL?.isEmpty ?? true)
             switch result {
             case .success(let urlString):
-                self.emitIfNeeded(urlString: urlString, browser: browser, forceEmit: forceEmit)
+                self.emitIfNeeded(urlString: urlString, browser: browser, forceEmit: forceEmit && !hasValidCachedURL)
             case .failure:
-                if forceEmit {
+                if forceEmit && !hasValidCachedURL {
                     self.lastReportedURL = nil
                     self.onURLChanged?("", browser)
                 }
@@ -531,17 +629,19 @@ public final class BrowserMonitor {
         }
     }
 
-    // MARK: - Shallow AX Window Search
+    // MARK: - Shallow AX Window Search (nonisolated for background queue)
 
-    private func findURLInWindowTree(_ window: AXUIElement, browser: SupportedBrowser) -> String? {
+    nonisolated private static func findURLInWindowTree(_ window: AXUIElement, browser: SupportedBrowser, deadline: CFAbsoluteTime) -> String? {
         var queue: [(AXUIElement, Int)] = [(window, 0)]
         var visited = 0
         let maxNodes = 40
         let maxDepth = (browser.scriptKind == .safari) ? 5 : 6
 
         while !queue.isEmpty && visited < maxNodes {
+            if CFAbsoluteTimeGetCurrent() >= deadline { break }
             let (node, depth) = queue.removeFirst()
             visited += 1
+            AXUIElementSetMessagingTimeout(node, 0.08)
 
             let role = InputFocusMonitor.stringAttribute(node, key: kAXRoleAttribute as String)
 
@@ -586,7 +686,8 @@ public final class BrowserMonitor {
         return nil
     }
 
-    private func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+    nonisolated private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(element, 0.08)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
               let value,
@@ -596,7 +697,8 @@ public final class BrowserMonitor {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
-    private func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
+    nonisolated private static func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
+        AXUIElementSetMessagingTimeout(element, 0.08)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
               let array = value as? NSArray else {

@@ -2108,3 +2108,70 @@ struct BrowserNewTabAndOnboardingTests {
         }
     }
 }
+
+@Suite("EventTapCircuitBreaker")
+struct EventTapCircuitBreakerTests {
+    @Test("Escalates backoff on first and second timeouts, trips on third within window")
+    func escalatesAndTrips() {
+        var breaker = EventTapCircuitBreaker(
+            windowSeconds: 30,
+            maxTimeoutsInWindow: 3,
+            cooldownSeconds: 60,
+            backoffDelays: [0.5, 2.0]
+        )
+
+        #expect(!breaker.isCircuitOpen(now: 100))
+
+        let first = breaker.recordTimeout(now: 100)
+        #expect(first == .reenableAfter(delaySeconds: 0.5))
+        #expect(!breaker.isCircuitOpen(now: 100))
+
+        let second = breaker.recordTimeout(now: 110)
+        #expect(second == .reenableAfter(delaySeconds: 2.0))
+        #expect(!breaker.isCircuitOpen(now: 110))
+
+        let third = breaker.recordTimeout(now: 120)
+        #expect(third == .tripCircuit(cooldownSeconds: 60))
+        #expect(breaker.isCircuitOpen(now: 120))
+        #expect(breaker.isCircuitOpen(now: 179.9))
+        #expect(!breaker.isCircuitOpen(now: 180))
+    }
+
+    @Test("Timeouts outside rolling window expire and do not trip circuit")
+    func rollingWindowExpiration() {
+        var breaker = EventTapCircuitBreaker(
+            windowSeconds: 30,
+            maxTimeoutsInWindow: 3,
+            cooldownSeconds: 60,
+            backoffDelays: [0.5, 2.0]
+        )
+
+        #expect(breaker.recordTimeout(now: 10) == .reenableAfter(delaySeconds: 0.5))
+        #expect(breaker.recordTimeout(now: 20) == .reenableAfter(delaySeconds: 2.0))
+        // After 35s from t=10, t=10 is expired so t=45 is only the 2nd timeout in window
+        #expect(breaker.recordTimeout(now: 45) == .reenableAfter(delaySeconds: 2.0))
+        #expect(!breaker.isCircuitOpen(now: 45))
+        // After another 35s, t=20 and t=45 are expired
+        #expect(breaker.recordTimeout(now: 80) == .reenableAfter(delaySeconds: 0.5))
+        #expect(!breaker.isCircuitOpen(now: 80))
+    }
+
+    @Test("Reset closes an open circuit and clears timeout history")
+    func resetClearsState() {
+        var breaker = EventTapCircuitBreaker(
+            windowSeconds: 30,
+            maxTimeoutsInWindow: 3,
+            cooldownSeconds: 60,
+            backoffDelays: [0.5, 2.0]
+        )
+
+        _ = breaker.recordTimeout(now: 10)
+        _ = breaker.recordTimeout(now: 15)
+        #expect(breaker.recordTimeout(now: 20) == .tripCircuit(cooldownSeconds: 60))
+        #expect(breaker.isCircuitOpen(now: 25))
+
+        breaker.reset()
+        #expect(!breaker.isCircuitOpen(now: 25))
+        #expect(breaker.recordTimeout(now: 26) == .reenableAfter(delaySeconds: 0.5))
+    }
+}

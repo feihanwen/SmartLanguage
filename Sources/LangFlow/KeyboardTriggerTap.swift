@@ -2,6 +2,7 @@
 import ApplicationServices
 import Carbon
 import Foundation
+import LangFlowCore
 import os
 
 private struct SendableCGEventBox: @unchecked Sendable {
@@ -20,6 +21,8 @@ public final class KeyboardTriggerTap {
     public var onPotentialManualSwitchKey: (() -> Void)?
     public var onPeekShortcutMatched: ((_ keyCode: UInt16, _ flags: CGEventFlags) -> Bool)?
     public var onAccessibilityRevoked: (() -> Void)?
+    public var onCircuitTripped: (() -> Void)?
+    public var isAccessibilityTrusted: Bool = AXIsProcessTrusted()
     public var suppressPeekShortcut: Bool = false
 
     private static let logger = Logger(subsystem: "com.langflow.app", category: "keytap")
@@ -39,15 +42,19 @@ public final class KeyboardTriggerTap {
     nonisolated(unsafe) private var eventTap: CFMachPort?
     nonisolated(unsafe) private var runLoopSource: CFRunLoopSource?
     private var isBuffering: Bool = false
+    private var bufferingStartedUptime: TimeInterval = 0
     private var bufferedEvents: [BufferedKeyEvent] = []
+    private var circuitBreaker = EventTapCircuitBreaker()
     nonisolated(unsafe) private var replayTask: Task<Void, Never>?
     nonisolated(unsafe) private var bufferWatchdogTask: Task<Void, Never>?
+    nonisolated(unsafe) private var reenableTask: Task<Void, Never>?
 
     public init() {}
 
     deinit {
         replayTask?.cancel()
         bufferWatchdogTask?.cancel()
+        reenableTask?.cancel()
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
@@ -62,13 +69,27 @@ public final class KeyboardTriggerTap {
         return CFMachPortIsValid(tap) && CGEvent.tapIsEnabled(tap: tap)
     }
 
+    public var isCircuitOpen: Bool {
+        circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// True when the tap is enabled or intentionally paused for backoff/circuit-breaker cooldown.
+    public var isTapActiveOrBackingOff: Bool {
+        isRunning || isCircuitOpen || reenableTask != nil
+    }
+
     public func ensureAlive() {
-        guard AXIsProcessTrusted() else {
+        let trusted = AXIsProcessTrusted()
+        isAccessibilityTrusted = trusted
+        guard trusted else {
             stop()
             return
         }
+        if circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime) {
+            return
+        }
         if let tap = eventTap, CFMachPortIsValid(tap) {
-            if !CGEvent.tapIsEnabled(tap: tap) {
+            if reenableTask == nil && !CGEvent.tapIsEnabled(tap: tap) {
                 CGEvent.tapEnable(tap: tap, enable: true)
                 Self.logger.info("Re-enabled disabled CGEventTap during health check")
             }
@@ -80,7 +101,9 @@ public final class KeyboardTriggerTap {
 
     public func start() {
         guard eventTap == nil else { return }
-        guard AXIsProcessTrusted() else {
+        let trusted = AXIsProcessTrusted()
+        isAccessibilityTrusted = trusted
+        guard trusted else {
             Self.logger.warning("Skipped KeyboardTriggerTap start because AX trusted=false")
             return
         }
@@ -132,6 +155,8 @@ public final class KeyboardTriggerTap {
         replayTask = nil
         bufferWatchdogTask?.cancel()
         bufferWatchdogTask = nil
+        reenableTask?.cancel()
+        reenableTask = nil
         if isBuffering {
             flushAndReplayBuffer()
         }
@@ -147,16 +172,17 @@ public final class KeyboardTriggerTap {
     }
 
     public func restart() {
+        circuitBreaker.reset()
         stop()
         start()
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> SendableCGEventBox? {
-        // Critical fail-safe: if Accessibility permission is revoked at runtime,
-        // NEVER swallow keystrokes or attempt CGEvent.post replay (which macOS silently drops).
-        // Pass the original event straight through and tear down the tap immediately.
-        guard AXIsProcessTrusted() else {
+        // Critical fail-safe: use cached trust flag (zero IPC inside CGEventTap).
+        // If Accessibility permission was revoked, NEVER swallow keystrokes or attempt CGEvent.post replay.
+        guard isAccessibilityTrusted else {
             isBuffering = false
+            bufferingStartedUptime = 0
             bufferedEvents.removeAll(keepingCapacity: false)
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: false)
@@ -168,19 +194,36 @@ public final class KeyboardTriggerTap {
             return SendableCGEventBox(event: event)
         }
 
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            guard AXIsProcessTrusted() else {
-                Task { @MainActor [weak self] in
-                    self?.stop()
-                    self?.onAccessibilityRevoked?()
-                }
-                return SendableCGEventBox(event: event)
+        if type == .tapDisabledByTimeout {
+            if isBuffering {
+                replayTask?.cancel()
+                replayTask = nil
+                flushAndReplayBuffer()
             }
             if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+                CGEvent.tapEnable(tap: tap, enable: false)
             }
+            let action = circuitBreaker.recordTimeout(now: ProcessInfo.processInfo.systemUptime)
+            switch action {
+            case .reenableAfter(let delaySeconds):
+                Self.logger.warning("CGEventTap disabled by timeout; backing off for \(delaySeconds)s before re-enabling")
+                scheduleReenable(after: delaySeconds)
+            case .tripCircuit(let cooldownSeconds):
+                Self.logger.error("CGEventTap circuit breaker tripped; disabling tap for \(cooldownSeconds)s cooldown")
+                onCircuitTripped?()
+                scheduleReenable(after: cooldownSeconds)
+            }
+            return SendableCGEventBox(event: event)
+        }
+
+        if type == .tapDisabledByUserInput {
             if isBuffering {
+                replayTask?.cancel()
+                replayTask = nil
                 flushAndReplayBuffer()
+            }
+            if !circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime), reenableTask == nil {
+                scheduleReenable(after: 0.25)
             }
             return SendableCGEventBox(event: event)
         }
@@ -222,6 +265,13 @@ public final class KeyboardTriggerTap {
 
         // While an async input source switch is in flight, queue rapid follow-up keystrokes in strict FIFO order
         if isBuffering {
+            if (ProcessInfo.processInfo.systemUptime - bufferingStartedUptime) >= 0.45 {
+                Self.logger.warning("KeyboardTriggerTap stuck-buffer guard fired; flushing and passing key through")
+                replayTask?.cancel()
+                replayTask = nil
+                flushAndReplayBuffer()
+                return SendableCGEventBox(event: event)
+            }
             bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: isKeyDown))
             if bufferedEvents.count >= Self.maxBufferedEvents {
                 replayTask?.cancel()
@@ -260,6 +310,7 @@ public final class KeyboardTriggerTap {
             return SendableCGEventBox(event: event)
         case .interceptAndSwitch(let performSwitch):
             isBuffering = true
+            bufferingStartedUptime = ProcessInfo.processInfo.systemUptime
             bufferedEvents.removeAll(keepingCapacity: true)
             bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: true))
 
@@ -284,14 +335,35 @@ public final class KeyboardTriggerTap {
         }
     }
 
+    private func scheduleReenable(after delaySeconds: TimeInterval) {
+        reenableTask?.cancel()
+        reenableTask = Task { @MainActor [weak self] in
+            let ms = max(50, Int((delaySeconds * 1000.0).rounded()))
+            try? await Task.sleep(for: .milliseconds(ms))
+            guard let self, !Task.isCancelled else { return }
+            self.reenableTask = nil
+            let trusted = AXIsProcessTrusted()
+            self.isAccessibilityTrusted = trusted
+            guard trusted else {
+                self.stop()
+                self.onAccessibilityRevoked?()
+                return
+            }
+            guard let tap = self.eventTap, CFMachPortIsValid(tap) else { return }
+            CGEvent.tapEnable(tap: tap, enable: true)
+            Self.logger.info("Re-enabled CGEventTap after backoff (\(ms)ms)")
+        }
+    }
+
     private func flushAndReplayBuffer() {
         bufferWatchdogTask?.cancel()
         bufferWatchdogTask = nil
         let eventsToReplay = bufferedEvents
         bufferedEvents.removeAll(keepingCapacity: true)
         isBuffering = false
+        bufferingStartedUptime = 0
 
-        guard !eventsToReplay.isEmpty, AXIsProcessTrusted() else { return }
+        guard !eventsToReplay.isEmpty, isAccessibilityTrusted else { return }
         for item in eventsToReplay {
             guard let synthetic = CGEvent(
                 keyboardEventSource: nil,
