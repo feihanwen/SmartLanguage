@@ -206,10 +206,7 @@ public enum InputElementClassifier {
     ]
 
     public static func isPrintableTypingKey(keyCode: UInt16, hasCommandControlOrOption: Bool) -> Bool {
-        if hasCommandControlOrOption {
-            return false
-        }
-        return printableKeyCodes.contains(keyCode)
+        !hasCommandControlOrOption && printableKeyCodes.contains(keyCode)
     }
 
     public static func allowsKeyboardTypingTrigger(
@@ -228,10 +225,7 @@ public enum InputElementClassifier {
             if isSupportedBrowser {
                 return false
             }
-            if attrs.role == nil || attrs.role == "AXWindow" || attrs.role == "AXUnknown" {
-                return true
-            }
-            return false
+            return attrs.role == nil || attrs.role == "AXWindow" || attrs.role == "AXUnknown"
         }
         return !isSupportedBrowser
     }
@@ -353,9 +347,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
     public mutating func appActivated(bundleID: String, now: TimeInterval) -> InputFocusAction {
         activeBundleID = bundleID
         lastAppActivationTime = now
-        isInEditableInput = false
-        hasConfirmedTypingInSession = false
-        lastTriggeredClickID = nil
+        resetSession()
         return .noAction
     }
 
@@ -363,9 +355,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         if now.isFinite {
             lastContextChangeTime = now
         }
-        isInEditableInput = false
-        hasConfirmedTypingInSession = false
-        lastTriggeredClickID = nil
+        resetSession()
         return .noAction
     }
 
@@ -417,9 +407,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
 
         if !clickedInput {
             if !focusedEditableInput {
-                isInEditableInput = false
-                hasConfirmedTypingInSession = false
-                lastTriggeredClickID = nil
+                resetSession()
             }
             return .noAction
         }
@@ -447,9 +435,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         isSupportedBrowser: Bool = false
     ) -> InputFocusAction {
         if !isEditableInput {
-            isInEditableInput = false
-            hasConfirmedTypingInSession = false
-            lastTriggeredClickID = nil
+            resetSession()
             return .noAction
         }
 
@@ -458,27 +444,21 @@ public struct InputFocusStateMachine: Equatable, Sendable {
         // If the user just clicked somewhere OUTSIDE the input box (e.g. a sidebar item, list row,
         // or reading area) and the app auto-focused an input field, do NOT switch input source.
         if recentClick && !clickLandedInElement {
-            isInEditableInput = false
-            hasConfirmedTypingInSession = false
-            lastTriggeredClickID = nil
+            resetSession()
             return .noAction
         }
 
         // In browsers, never switch on webpage autofocus or tab focus restoration; only an explicit
         // click inside an input field (or the first printable keystroke) should trigger switching.
         if isSupportedBrowser && !clickLandedInElement {
-            isInEditableInput = false
-            hasConfirmedTypingInSession = false
-            lastTriggeredClickID = nil
+            resetSession()
             return .noAction
         }
 
         let withinActivationGrace = (now - lastAppActivationTime) < activationGraceWindow
         let withinContextGrace = (now - lastContextChangeTime) < contextChangeGraceWindow
         if (withinActivationGrace || withinContextGrace) && !(recentClick && clickLandedInElement) {
-            isInEditableInput = false
-            hasConfirmedTypingInSession = false
-            lastTriggeredClickID = nil
+            resetSession()
             return .noAction
         }
 
@@ -550,8 +530,8 @@ public struct BoundedContextMemory: Equatable, Sendable {
                 appEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)
             }
         }
-        evictIfNeeded(&appEntries, maxCount: self.maxAppEntries)
-        evictIfNeeded(&documentEntries, maxCount: self.maxDocumentEntries)
+        Self.evictIfNeeded(&appEntries, maxCount: self.maxAppEntries)
+        Self.evictIfNeeded(&documentEntries, maxCount: self.maxDocumentEntries)
     }
 
     public static func isEphemeralDomainKey(_ key: String) -> Bool {
@@ -584,21 +564,16 @@ public struct BoundedContextMemory: Equatable, Sendable {
     }
 
     public var lookupDictionary: [String: String] {
+        flattenEntries([appEntries, domainEntries, documentEntries, ephemeralDocumentEntries])
+    }
+
+    private func flattenEntries(_ buckets: [[String: MemoryEntry]]) -> [String: String] {
         var result: [String: String] = [:]
-        result.reserveCapacity(
-            appEntries.count + domainEntries.count + documentEntries.count + ephemeralDocumentEntries.count
-        )
-        for (key, entry) in appEntries {
-            result[key] = entry.inputSourceID
-        }
-        for (key, entry) in domainEntries {
-            result[key] = entry.inputSourceID
-        }
-        for (key, entry) in documentEntries {
-            result[key] = entry.inputSourceID
-        }
-        for (key, entry) in ephemeralDocumentEntries {
-            result[key] = entry.inputSourceID
+        result.reserveCapacity(buckets.reduce(0) { $0 + $1.count })
+        for bucket in buckets {
+            for (key, entry) in bucket {
+                result[key] = entry.inputSourceID
+            }
         }
         return result
     }
@@ -677,16 +652,12 @@ public struct BoundedContextMemory: Equatable, Sendable {
     public mutating func pruneBrowserDomains(browserBundleID: String, activeHosts: Set<String>) {
         let normalizedHosts = Set(activeHosts.map { $0.lowercased() })
         let prefix = "domain:\(browserBundleID):"
-        domainEntries = domainEntries.filter { key, _ in
+        let shouldKeep: (String) -> Bool = { key in
             guard key.hasPrefix(prefix) else { return true }
-            let host = String(key.dropFirst(prefix.count))
-            return normalizedHosts.contains(host)
+            return normalizedHosts.contains(String(key.dropFirst(prefix.count)))
         }
-        manualOverrides = manualOverrides.filter { key, _ in
-            guard key.hasPrefix(prefix) else { return true }
-            let host = String(key.dropFirst(prefix.count))
-            return normalizedHosts.contains(host)
-        }
+        domainEntries = domainEntries.filter { shouldKeep($0.key) }
+        manualOverrides = manualOverrides.filter { shouldKeep($0.key) }
     }
 
     public func hasEphemeralDomains(for browserBundleID: String) -> Bool {
@@ -717,15 +688,7 @@ public struct BoundedContextMemory: Equatable, Sendable {
     }
 
     public func exportPersistedAppMemory() -> [String: String] {
-        var result: [String: String] = [:]
-        result.reserveCapacity(appEntries.count + documentEntries.count)
-        for (key, entry) in appEntries {
-            result[key] = entry.inputSourceID
-        }
-        for (key, entry) in documentEntries {
-            result[key] = entry.inputSourceID
-        }
-        return result
+        flattenEntries([appEntries, documentEntries])
     }
 
     public mutating func markPersisted() {
@@ -735,37 +698,39 @@ public struct BoundedContextMemory: Equatable, Sendable {
     private mutating func setValue(_ sourceID: String, forKey key: String) {
         // New-tab contexts are never stored in long-lived or ephemeral memory; only manualOverrides may hold them temporarily.
         guard !Self.isNewTabKey(key) else { return }
-        accessCounter &+= 1
         if Self.isEphemeralDomainKey(key) {
-            domainEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)
-            evictIfNeeded(&domainEntries, maxCount: maxEphemeralDomainEntries)
+            _ = Self.upsert(sourceID, forKey: key, in: &domainEntries, maxCount: maxEphemeralDomainEntries, counter: &accessCounter)
         } else if Self.isEphemeralDocumentKey(key) {
-            ephemeralDocumentEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)
-            evictIfNeeded(&ephemeralDocumentEntries, maxCount: maxEphemeralDocumentEntries)
+            _ = Self.upsert(sourceID, forKey: key, in: &ephemeralDocumentEntries, maxCount: maxEphemeralDocumentEntries, counter: &accessCounter)
         } else if Self.isDocumentKey(key) {
-            let previous = documentEntries[key]?.inputSourceID
-            documentEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)
-            let evicted = evictIfNeeded(&documentEntries, maxCount: maxDocumentEntries)
-            if previous != sourceID || evicted {
+            if Self.upsert(sourceID, forKey: key, in: &documentEntries, maxCount: maxDocumentEntries, counter: &accessCounter) {
                 isDirty = true
             }
-        } else {
-            let previous = appEntries[key]?.inputSourceID
-            appEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)
-            let evicted = evictIfNeeded(&appEntries, maxCount: maxAppEntries)
-            if previous != sourceID || evicted {
-                isDirty = true
-            }
+        } else if Self.upsert(sourceID, forKey: key, in: &appEntries, maxCount: maxAppEntries, counter: &accessCounter) {
+            isDirty = true
         }
     }
 
+    private static func upsert(
+        _ sourceID: String,
+        forKey key: String,
+        in dict: inout [String: MemoryEntry],
+        maxCount: Int,
+        counter: inout UInt64
+    ) -> Bool {
+        counter &+= 1
+        let previous = dict[key]?.inputSourceID
+        dict[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: counter)
+        let evicted = evictIfNeeded(&dict, maxCount: maxCount)
+        return previous != sourceID || evicted
+    }
+
     @discardableResult
-    private func evictIfNeeded(_ dict: inout [String: MemoryEntry], maxCount: Int) -> Bool {
+    private static func evictIfNeeded(_ dict: inout [String: MemoryEntry], maxCount: Int) -> Bool {
         guard dict.count > maxCount else { return false }
         let sorted = dict.sorted { $0.value.lastUsedOrder < $1.value.lastUsedOrder }
-        let overflow = dict.count - maxCount
-        for idx in 0..<overflow {
-            dict.removeValue(forKey: sorted[idx].key)
+        for entry in sorted.prefix(dict.count - maxCount) {
+            dict.removeValue(forKey: entry.key)
         }
         return true
     }

@@ -196,9 +196,7 @@ public final class KeyboardTriggerTap {
 
         if type == .tapDisabledByTimeout {
             if isBuffering {
-                replayTask?.cancel()
-                replayTask = nil
-                flushAndReplayBuffer()
+                cancelReplayAndFlushBuffer()
             }
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: false)
@@ -218,9 +216,7 @@ public final class KeyboardTriggerTap {
 
         if type == .tapDisabledByUserInput {
             if isBuffering {
-                replayTask?.cancel()
-                replayTask = nil
-                flushAndReplayBuffer()
+                cancelReplayAndFlushBuffer()
             }
             if !circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime), reenableTask == nil {
                 scheduleReenable(after: 0.25)
@@ -257,26 +253,21 @@ public final class KeyboardTriggerTap {
         let flags = event.flags
 
         // Detect common manual input-source switch shortcuts (non-intercepting) for fast HUD polling
-        if !isBuffering && keyCode == Self.spaceKeyCode {
-            if flags.contains(.maskControl) || flags.contains(.maskAlternate) || flags.contains(.maskCommand) {
-                onPotentialManualSwitchKey?()
-            }
+        if !isBuffering, keyCode == Self.spaceKeyCode,
+           !flags.intersection([.maskControl, .maskAlternate, .maskCommand]).isEmpty {
+            onPotentialManualSwitchKey?()
         }
 
         // While an async input source switch is in flight, queue rapid follow-up keystrokes in strict FIFO order
         if isBuffering {
             if (ProcessInfo.processInfo.systemUptime - bufferingStartedUptime) >= 0.45 {
                 Self.logger.warning("KeyboardTriggerTap stuck-buffer guard fired; flushing and passing key through")
-                replayTask?.cancel()
-                replayTask = nil
-                flushAndReplayBuffer()
+                cancelReplayAndFlushBuffer()
                 return SendableCGEventBox(event: event)
             }
             bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: isKeyDown))
             if bufferedEvents.count >= Self.maxBufferedEvents {
-                replayTask?.cancel()
-                replayTask = nil
-                flushAndReplayBuffer()
+                cancelReplayAndFlushBuffer()
             }
             return nil
         }
@@ -319,9 +310,7 @@ public final class KeyboardTriggerTap {
                 try? await Task.sleep(for: .milliseconds(350))
                 guard let self, !Task.isCancelled, self.isBuffering else { return }
                 Self.logger.warning("KeyboardTriggerTap buffer watchdog fired; force-flushing buffered keys")
-                self.replayTask?.cancel()
-                self.replayTask = nil
-                self.flushAndReplayBuffer()
+                self.cancelReplayAndFlushBuffer()
             }
 
             replayTask?.cancel()
@@ -353,6 +342,12 @@ public final class KeyboardTriggerTap {
             CGEvent.tapEnable(tap: tap, enable: true)
             Self.logger.info("Re-enabled CGEventTap after backoff (\(ms)ms)")
         }
+    }
+
+    private func cancelReplayAndFlushBuffer() {
+        replayTask?.cancel()
+        replayTask = nil
+        flushAndReplayBuffer()
     }
 
     private func flushAndReplayBuffer() {

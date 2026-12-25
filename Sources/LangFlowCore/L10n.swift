@@ -14,26 +14,23 @@ public enum L10n {
 
     private static let state = State()
 
+    private static let embeddedBundleNames = [
+        "LangFlow_LangFlowCore.bundle",
+        "LangFlowCore_LangFlowCore.bundle"
+    ]
+
     private static let resourceBundle: Bundle = {
         // 1. Check main app bundle Resources (when packaged as LangFlow.app with .lproj folders)
         if Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil {
             return Bundle.main
         }
 
-        // 2. Check embedded SwiftPM resource bundle inside Contents/Resources/
-        if let resourceURL = Bundle.main.resourceURL {
-            for name in ["LangFlow_LangFlowCore.bundle", "LangFlowCore_LangFlowCore.bundle"] {
-                if let embedded = Bundle(url: resourceURL.appendingPathComponent(name)) {
-                    return embedded
+        // 2. Check embedded SwiftPM resource bundle inside Contents/Resources/ or next to executable
+        for baseURL in [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap({ $0 }) {
+            for name in embeddedBundleNames {
+                if let bundle = Bundle(url: baseURL.appendingPathComponent(name)) {
+                    return bundle
                 }
-            }
-        }
-
-        // 3. Check sibling bundle next to executable (for swift run / swift test)
-        let executableDir = Bundle.main.bundleURL
-        for name in ["LangFlow_LangFlowCore.bundle", "LangFlowCore_LangFlowCore.bundle"] {
-            if let sibling = Bundle(url: executableDir.appendingPathComponent(name)) {
-                return sibling
             }
         }
 
@@ -83,6 +80,14 @@ public enum L10n {
     public static var resolvedLanguageCode: String {
         state.lock.lock()
         defer { state.lock.unlock() }
+        return resolvedLanguageCodeLocked()
+    }
+
+    public static var currentLocale: Locale {
+        Locale(identifier: resolvedLanguageCode)
+    }
+
+    private static func resolvedLanguageCodeLocked() -> String {
         if let cached = state.cachedResolvedCode {
             return cached
         }
@@ -91,24 +96,13 @@ public enum L10n {
         return code
     }
 
-    public static var currentLocale: Locale {
-        Locale(identifier: resolvedLanguageCode)
-    }
-
     private static func activeBundle() -> Bundle {
         state.lock.lock()
         defer { state.lock.unlock() }
         if let cached = state.cachedActiveBundle {
             return cached
         }
-        let code: String
-        if let cachedCode = state.cachedResolvedCode {
-            code = cachedCode
-        } else {
-            let resolved = resolveLanguageCode(for: state.selectedLanguage)
-            state.cachedResolvedCode = resolved
-            code = resolved
-        }
+        let code = resolvedLanguageCodeLocked()
 
         let bundle = resourceBundle.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:))
             ?? englishBundle
@@ -134,7 +128,6 @@ public enum L10n {
     }
 
     public static func tr(_ key: String, _ args: CVarArg...) -> String {
-        let format = tr(key)
-        return String(format: format, locale: currentLocale, arguments: args)
+        String(format: tr(key), locale: currentLocale, arguments: args)
     }
 }

@@ -72,8 +72,6 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         case .dynamicBadge:
             statusItem.length = isPaused ? 34 : 28
             button.image = renderBadgeImage(text: badge, isPaused: isPaused)
-            button.title = ""
-            button.imagePosition = .imageOnly
 
         case .minimalIcon:
             statusItem.length = NSStatusItem.variableLength
@@ -83,10 +81,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 .withSymbolConfiguration(config)
             image?.isTemplate = true
             button.image = image
-            button.title = ""
-            button.imagePosition = .imageOnly
         }
 
+        button.title = ""
+        button.imagePosition = .imageOnly
         button.alphaValue = isPaused ? 0.55 : 1.0
     }
 
@@ -148,13 +146,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         // 0. Accessibility warning if not granted
         if !coordinator.permissionManager.isAccessibilityGranted {
-            let permItem = NSMenuItem(
-                title: L10n.tr("menu.accessibility_needed"),
-                action: #selector(handleRequestAccessibility),
-                keyEquivalent: ""
-            )
-            permItem.target = self
-            menu.addItem(permItem)
+            addActionItem(to: menu, title: L10n.tr("menu.accessibility_needed"), action: #selector(handleRequestAccessibility))
             menu.addItem(.separator())
         }
 
@@ -235,56 +227,67 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(docItem)
 
             if coordinator.config.documentLanguage.isContentAutoDetectEnabled(for: docIdentity.kind) {
-                let redetectItem = NSMenuItem(
-                    title: L10n.tr("menu.doc_redetect"),
-                    action: #selector(handleRedetectDocument),
-                    keyEquivalent: ""
-                )
-                redetectItem.target = self
-                menu.addItem(redetectItem)
+                addActionItem(to: menu, title: L10n.tr("menu.doc_redetect"), action: #selector(handleRedetectDocument))
             }
         }
 
         menu.addItem(.separator())
 
-        // 3. Pause / Resume
-        let pauseItem = NSMenuItem(
+        addActionItem(
+            to: menu,
             title: coordinator.isPaused ? L10n.tr("menu.resume") : L10n.tr("menu.pause"),
-            action: #selector(handleTogglePause),
-            keyEquivalent: ""
+            action: #selector(handleTogglePause)
         )
-        pauseItem.target = self
-        menu.addItem(pauseItem)
-
-        // 4. Launch at Login
-        let launchItem = NSMenuItem(
+        addActionItem(
+            to: menu,
             title: L10n.tr("menu.launch_at_login"),
             action: #selector(handleToggleLaunchAtLogin),
-            keyEquivalent: ""
+            state: coordinator.launchAtLoginEnabled ? .on : .off
         )
-        launchItem.target = self
-        launchItem.state = coordinator.launchAtLoginEnabled ? .on : .off
-        menu.addItem(launchItem)
-
-        // 5. Settings
-        let settingsItem = NSMenuItem(
+        addActionItem(
+            to: menu,
             title: L10n.tr("menu.settings"),
             action: #selector(handleOpenSettings),
             keyEquivalent: ","
         )
-        settingsItem.target = self
-        menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
-        // 6. Quit
-        let quitItem = NSMenuItem(
+        addActionItem(
+            to: menu,
             title: L10n.tr("menu.quit"),
             action: #selector(handleQuit),
             keyEquivalent: "q"
         )
-        quitItem.target = self
-        menu.addItem(quitItem)
+    }
+
+    private func addActionItem(
+        to menu: NSMenu,
+        title: String,
+        action: Selector,
+        keyEquivalent: String = "",
+        state: NSControl.StateValue = .off
+    ) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = self
+        item.state = state
+        menu.addItem(item)
+    }
+
+    private func addRuleItem(
+        to submenu: NSMenu,
+        title: String,
+        target: RuleTargetKind,
+        strategy: RuleStrategy?,
+        isSelected: Bool
+    ) {
+        let item = NSMenuItem(title: title, action: #selector(handleSelectRule(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = RuleMenuPayload(target: target, strategy: strategy)
+        if isSelected {
+            item.state = .on
+        }
+        submenu.addItem(item)
     }
 
     private enum RuleTargetKind {
@@ -292,14 +295,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         case site(String)
     }
 
-    private final class RuleMenuPayload {
+    private struct RuleMenuPayload {
         let target: RuleTargetKind
         let strategy: RuleStrategy? // nil means clear rule
-
-        init(target: RuleTargetKind, strategy: RuleStrategy?) {
-            self.target = target
-            self.strategy = strategy
-        }
     }
 
     private func populateStrategySubmenu(
@@ -307,57 +305,48 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         currentStrategy: RuleStrategy?,
         targetKind: RuleTargetKind
     ) {
-        let sources = coordinator.inputSourceManager.availableInputSources
-        for source in sources {
-            let item = NSMenuItem(
-                title: "[\(source.shortBadge)] \(source.localizedName)",
-                action: #selector(handleSelectRule(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = RuleMenuPayload(target: targetKind, strategy: .fixed(inputSourceID: source.id))
+        for source in coordinator.inputSourceManager.availableInputSources {
+            let isSelected: Bool
             if case .fixed(let id) = currentStrategy, id == source.id {
-                item.state = .on
+                isSelected = true
+            } else {
+                isSelected = false
             }
-            submenu.addItem(item)
+            addRuleItem(
+                to: submenu,
+                title: "[\(source.shortBadge)] \(source.localizedName)",
+                target: targetKind,
+                strategy: .fixed(inputSourceID: source.id),
+                isSelected: isSelected
+            )
         }
 
         submenu.addItem(.separator())
 
-        let rememberItem = NSMenuItem(
+        addRuleItem(
+            to: submenu,
             title: L10n.tr("menu.remember_last"),
-            action: #selector(handleSelectRule(_:)),
-            keyEquivalent: ""
+            target: targetKind,
+            strategy: .rememberLast,
+            isSelected: currentStrategy == .rememberLast
         )
-        rememberItem.target = self
-        rememberItem.representedObject = RuleMenuPayload(target: targetKind, strategy: .rememberLast)
-        if case .rememberLast = currentStrategy {
-            rememberItem.state = .on
-        }
-        submenu.addItem(rememberItem)
-
-        let ignoreItem = NSMenuItem(
+        addRuleItem(
+            to: submenu,
             title: L10n.tr("menu.ignore"),
-            action: #selector(handleSelectRule(_:)),
-            keyEquivalent: ""
+            target: targetKind,
+            strategy: .ignore,
+            isSelected: currentStrategy == .ignore
         )
-        ignoreItem.target = self
-        ignoreItem.representedObject = RuleMenuPayload(target: targetKind, strategy: .ignore)
-        if case .ignore = currentStrategy {
-            ignoreItem.state = .on
-        }
-        submenu.addItem(ignoreItem)
 
         if currentStrategy != nil {
             submenu.addItem(.separator())
-            let clearItem = NSMenuItem(
+            addRuleItem(
+                to: submenu,
                 title: L10n.tr("menu.clear_rule"),
-                action: #selector(handleSelectRule(_:)),
-                keyEquivalent: ""
+                target: targetKind,
+                strategy: nil,
+                isSelected: false
             )
-            clearItem.target = self
-            clearItem.representedObject = RuleMenuPayload(target: targetKind, strategy: nil)
-            submenu.addItem(clearItem)
         }
     }
 
@@ -414,9 +403,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             : identity.displayName
 
         if let rememberedID = coordinator.currentDocumentMemorySourceID() {
-            let sourceName = coordinator.inputSourceManager.descriptor(for: rememberedID)?.shortBadge
-                ?? coordinator.inputSourceManager.descriptor(for: rememberedID)?.localizedName
-                ?? rememberedID
+            let sourceName = coordinator.inputSourceManager.descriptor(for: rememberedID)?.shortBadge ?? rememberedID
             return L10n.tr("menu.doc_remembered", name, sourceName)
         }
 

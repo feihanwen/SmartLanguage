@@ -30,6 +30,13 @@ public enum DocumentLanguageAnalyzer {
         var units: Double = 0
     }
 
+    private static let minorScriptFallbacks: [(ScriptKind, String)] = [
+        (.cyrillic, "ru"),
+        (.arabic, "ar"),
+        (.greek, "el"),
+        (.devanagari, "hi")
+    ]
+
     public static func analyze(
         text: String,
         threshold: Double = DocumentLanguageSettings.defaultThreshold,
@@ -53,24 +60,12 @@ public enum DocumentLanguageAnalyzer {
         var latinChunks: [LatinChunk] = []
         var currentLatinChunk = LatinChunk()
 
-        var cyrillicTokens: [String] = []
-        var cyrillicUnits: Double = 0
-        var arabicTokens: [String] = []
-        var arabicUnits: Double = 0
-        var greekTokens: [String] = []
-        var greekUnits: Double = 0
-        var devanagariTokens: [String] = []
-        var devanagariUnits: Double = 0
+        var scriptWordBuckets: [ScriptKind: (tokens: [String], units: Double)] = [:]
         var thaiUnits: Double = 0
         var hebrewUnits: Double = 0
 
-        func flushLatinToken(_ token: String) {
-            guard !token.isEmpty else { return }
-            let count = token.unicodeScalars.count
-            let unitWeight: Double = (count > 16) ? (Double(count) / 3.5) : 1.8
-            currentLatinChunk.words.append(token)
-            currentLatinChunk.totalLetters += count
-            currentLatinChunk.units += unitWeight
+        func tokenUnitWeight(scalarCount: Int) -> Double {
+            (scalarCount > 16) ? (Double(scalarCount) / 3.5) : 1.8
         }
 
         func flushLatinParagraph() {
@@ -88,24 +83,16 @@ public enum DocumentLanguageAnalyzer {
             let word = buffer
             buffer.removeAll(keepingCapacity: true)
             let count = word.unicodeScalars.count
-            let unitWeight: Double = (count > 16) ? (Double(count) / 3.5) : 1.8
-            switch kind {
-            case .latin:
-                flushLatinToken(word)
-            case .cyrillic:
-                cyrillicTokens.append(word)
-                cyrillicUnits += unitWeight
-            case .arabic:
-                arabicTokens.append(word)
-                arabicUnits += unitWeight
-            case .greek:
-                greekTokens.append(word)
-                greekUnits += unitWeight
-            case .devanagari:
-                devanagariTokens.append(word)
-                devanagariUnits += unitWeight
-            default:
-                break
+            let unitWeight = tokenUnitWeight(scalarCount: count)
+            if kind == .latin {
+                currentLatinChunk.words.append(word)
+                currentLatinChunk.totalLetters += count
+                currentLatinChunk.units += unitWeight
+            } else {
+                var bucket = scriptWordBuckets[kind] ?? (tokens: [], units: 0)
+                bucket.tokens.append(word)
+                bucket.units += unitWeight
+                scriptWordBuckets[kind] = bucket
             }
         }
 
@@ -122,34 +109,23 @@ public enum DocumentLanguageAnalyzer {
 
             if let script = classifyScalar(scalar) {
                 switch script {
-                case .han:
+                case .han, .kana, .hangul, .thai, .hebrew:
                     flushWordBuffer(&wordBuffer, kind: activeWordScript)
                     activeWordScript = nil
-                    hanUnits += 1.0
-                case .kana:
-                    flushWordBuffer(&wordBuffer, kind: activeWordScript)
-                    activeWordScript = nil
-                    kanaUnits += 1.0
-                case .hangul:
-                    flushWordBuffer(&wordBuffer, kind: activeWordScript)
-                    activeWordScript = nil
-                    hangulUnits += 1.0
-                case .thai:
-                    flushWordBuffer(&wordBuffer, kind: activeWordScript)
-                    activeWordScript = nil
-                    thaiUnits += 0.5
-                case .hebrew:
-                    flushWordBuffer(&wordBuffer, kind: activeWordScript)
-                    activeWordScript = nil
-                    hebrewUnits += 0.6
+                    switch script {
+                    case .han: hanUnits += 1.0
+                    case .kana: kanaUnits += 1.0
+                    case .hangul: hangulUnits += 1.0
+                    case .thai: thaiUnits += 0.5
+                    case .hebrew: hebrewUnits += 0.6
+                    default: break
+                    }
                 case .latin, .cyrillic, .arabic, .greek, .devanagari:
-                    if activeWordScript == script {
-                        wordBuffer.unicodeScalars.append(scalar)
-                    } else {
+                    if activeWordScript != script {
                         flushWordBuffer(&wordBuffer, kind: activeWordScript)
                         activeWordScript = script
-                        wordBuffer.unicodeScalars.append(scalar)
                     }
+                    wordBuffer.unicodeScalars.append(scalar)
                 }
             } else {
                 // Treat apostrophe inside a Latin contraction (don't, l'art) as part of the word
@@ -233,21 +209,11 @@ public enum DocumentLanguageAnalyzer {
             }
         }
 
-        if cyrillicUnits > 0 {
-            let lang = detectLanguageWithFallback(tokens: cyrillicTokens, fallback: "ru")
-            weights[lang, default: 0] += cyrillicUnits
-        }
-        if arabicUnits > 0 {
-            let lang = detectLanguageWithFallback(tokens: arabicTokens, fallback: "ar")
-            weights[lang, default: 0] += arabicUnits
-        }
-        if greekUnits > 0 {
-            let lang = detectLanguageWithFallback(tokens: greekTokens, fallback: "el")
-            weights[lang, default: 0] += greekUnits
-        }
-        if devanagariUnits > 0 {
-            let lang = detectLanguageWithFallback(tokens: devanagariTokens, fallback: "hi")
-            weights[lang, default: 0] += devanagariUnits
+        for (kind, fallback) in minorScriptFallbacks {
+            if let bucket = scriptWordBuckets[kind], bucket.units > 0 {
+                let lang = detectLanguageWithFallback(tokens: bucket.tokens, fallback: fallback)
+                weights[lang, default: 0] += bucket.units
+            }
         }
         if thaiUnits > 0 {
             weights["th", default: 0] += thaiUnits
@@ -261,11 +227,7 @@ public enum DocumentLanguageAnalyzer {
             return .insufficientText
         }
 
-        var breakdown: [String: Double] = [:]
-        breakdown.reserveCapacity(weights.count)
-        for (code, value) in weights {
-            breakdown[code] = value / totalUnits
-        }
+        let breakdown = weights.mapValues { $0 / totalUnits }
 
         guard let top = breakdown.max(by: { $0.value < $1.value }) else {
             return .insufficientText
@@ -461,10 +423,7 @@ public enum LanguageInputSourceMapper {
             guard let primary, !primary.isEmpty else { continue }
             groups[primary, default: []].append(source)
         }
-        return groups.keys.sorted().compactMap { key in
-            guard let items = groups[key], !items.isEmpty else { return nil }
-            return (languageCode: key, sources: items)
-        }
+        return groups.sorted { $0.key < $1.key }.map { (languageCode: $0.key, sources: $0.value) }
     }
 
     public static func displayName(forLanguageCode code: String) -> String {
@@ -483,7 +442,11 @@ public enum LanguageInputSourceMapper {
                 return normalized
             }
         }
-        let lowerID = descriptor.id.lowercased()
+        return inferredLanguageCodeFromID(descriptor.id)
+    }
+
+    private static func inferredLanguageCodeFromID(_ id: String) -> String? {
+        let lowerID = id.lowercased()
         if lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("sogou") || lowerID.contains("rime") {
             return "zh"
         }
@@ -506,18 +469,6 @@ public enum LanguageInputSourceMapper {
                 return true
             }
         }
-        let lowerID = descriptor.id.lowercased()
-        switch normalizedCode {
-        case "zh":
-            return lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("sogou") || lowerID.contains("rime")
-        case "en":
-            return lowerID.contains("keylayout.abc") || lowerID.contains("keylayout.us")
-        case "ja":
-            return lowerID.contains("kotoeri") || lowerID.contains("japanese")
-        case "ko":
-            return lowerID.contains("korean")
-        default:
-            return false
-        }
+        return inferredLanguageCodeFromID(descriptor.id) == normalizedCode
     }
 }

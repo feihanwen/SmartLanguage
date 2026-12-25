@@ -112,13 +112,12 @@ public enum DocumentURLParser {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
-        guard let components = URLComponents(string: candidate),
+        guard let components = URLRuleMatcher.makeURLComponents(from: trimmed),
               let rawHost = components.host?.lowercased() else {
             return nil
         }
 
-        let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
+        let host = URLRuleMatcher.stripLeadingWWW(rawHost)
         guard host == "docs.google.com" else {
             return nil
         }
@@ -168,26 +167,8 @@ public enum DocumentURLParser {
     }
 
     public static func cleanGoogleDocumentTitle(_ rawTitle: String?) -> String? {
-        guard var title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty else {
-            return nil
-        }
-
-        // Remove trailing tab count / memory / audio suffixes sometimes added by browsers (e.g. " - Audio playing")
-        var changed = true
-        while changed {
-            changed = false
-            for suffix in browserSuffixes where title.hasSuffix(suffix) {
-                title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                changed = true
-            }
-            for suffix in googleProductSuffixes where title.hasSuffix(suffix) {
-                title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                changed = true
-            }
-        }
-
-        return title.isEmpty ? nil : title
+        // Remove trailing tab count / memory / audio / product suffixes added by browsers
+        stripTrailingSuffixes(rawTitle, suffixes: browserSuffixes + googleProductSuffixes)
     }
 
     private static func isValidGoogleDocumentID(_ id: String) -> Bool {
@@ -285,17 +266,11 @@ public enum NativeDocumentIdentityParser {
         }
 
         let cleanedTitle = cleanNativeWindowTitle(windowTitle)
-        let canonicalDoc = canonicalizeDocumentURI(axDocument)
 
-        if canonicalDoc == nil && cleanedTitle == nil {
-            return nil
-        }
-
-        let displayName = cleanedTitle
-            ?? canonicalDoc.flatMap { displayNameFromURI($0) }
-            ?? kind.defaultDisplayName
-
-        if let canonicalDoc {
+        if let canonicalDoc = canonicalizeDocumentURI(axDocument) {
+            let displayName = cleanedTitle
+                ?? displayNameFromURI(canonicalDoc)
+                ?? kind.defaultDisplayName
             let contextKey = "doc:\(kind.appTag):\(canonicalDoc)"
             return DocumentIdentity(
                 kind: kind,
@@ -307,7 +282,9 @@ public enum NativeDocumentIdentityParser {
             )
         }
 
-        let title = cleanedTitle!
+        guard let title = cleanedTitle else {
+            return nil
+        }
         if isGenericUnsavedTitle(title) {
             let contextKey = "doc-ephemeral:\(kind.appTag):\(pid):\(title.lowercased())"
             return DocumentIdentity(
@@ -332,21 +309,7 @@ public enum NativeDocumentIdentityParser {
     }
 
     public static func cleanNativeWindowTitle(_ rawTitle: String?) -> String? {
-        guard var title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty else {
-            return nil
-        }
-
-        var changed = true
-        while changed {
-            changed = false
-            for suffix in titleSuffixes where title.hasSuffix(suffix) {
-                title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                changed = true
-            }
-        }
-
-        return title.isEmpty ? nil : title
+        stripTrailingSuffixes(rawTitle, suffixes: titleSuffixes)
     }
 
     private static func canonicalizeDocumentURI(_ raw: String?) -> String? {
@@ -377,11 +340,26 @@ public enum NativeDocumentIdentityParser {
 
     private static func isGenericUnsavedTitle(_ title: String) -> Bool {
         let lower = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        for pattern in unsavedTitlePatterns {
-            if lower.range(of: pattern, options: .regularExpression) != nil {
-                return true
-            }
+        return unsavedTitlePatterns.contains {
+            lower.range(of: $0, options: .regularExpression) != nil
         }
-        return false
     }
+}
+
+private func stripTrailingSuffixes(_ rawTitle: String?, suffixes: [String]) -> String? {
+    guard var title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !title.isEmpty else {
+        return nil
+    }
+
+    var changed = true
+    while changed {
+        changed = false
+        for suffix in suffixes where title.hasSuffix(suffix) {
+            title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            changed = true
+        }
+    }
+
+    return title.isEmpty ? nil : title
 }

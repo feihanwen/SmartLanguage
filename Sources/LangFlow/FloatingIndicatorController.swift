@@ -14,6 +14,7 @@ private final class FloatingIndicatorPillView: NSView {
     private let dotView = NSView()
     private let badgeLabel = NSTextField(labelWithString: "")
     private let pillHeight: CGFloat = 24
+    private let badgeFont = NSFont.systemFont(ofSize: 11.0, weight: .bold)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -41,25 +42,18 @@ private final class FloatingIndicatorPillView: NSView {
     }
 
     func preferredSize(for badge: String) -> NSSize {
-        let font = NSFont.systemFont(ofSize: 11.0, weight: .bold)
-        let textW = ceil((badge as NSString).size(withAttributes: [.font: font]).width)
+        let textW = ceil((badge as NSString).size(withAttributes: [.font: badgeFont]).width)
         let width = max(46, 9 + 6 + 6 + textW + 10)
         return NSSize(width: width, height: pillHeight)
     }
 
     func configure(badge: String, accentHex: String) {
-        let color: NSColor
-        if let c = NotchColorPalette.rgbComponents(fromHex: accentHex) {
-            color = NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
-        } else {
-            color = NSColor(srgbRed: 0.35, green: 0.78, blue: 0.98, alpha: 1.0)
-        }
+        let color = NSColor.fromNotchHex(accentHex)
 
         layer?.borderColor = color.withAlphaComponent(0.55).cgColor
         dotView.layer?.backgroundColor = color.cgColor
 
-        let font = NSFont.systemFont(ofSize: 11.0, weight: .bold)
-        badgeLabel.font = font
+        badgeLabel.font = badgeFont
         badgeLabel.stringValue = badge
 
         let h = bounds.height
@@ -67,7 +61,7 @@ private final class FloatingIndicatorPillView: NSView {
         dotView.frame = CGRect(x: 9, y: (h - dotSize) / 2, width: dotSize, height: dotSize)
 
         let textX = 9 + dotSize + 5
-        let textH = ceil(font.ascender - font.descender + 1)
+        let textH = ceil(badgeFont.ascender - badgeFont.descender + 1)
         let availW = max(12, bounds.width - textX - 8)
         badgeLabel.frame = CGRect(x: textX, y: (h - textH) / 2 + 0.3, width: availW, height: textH)
     }
@@ -100,7 +94,7 @@ public final class FloatingIndicatorController {
             return
         }
 
-        guard let screen = resolveScreen() else { return }
+        guard let screen = ActiveScreenResolver.resolveActiveScreen(fallbackToMouseLocation: false) else { return }
         let (panel, view) = ensurePanel()
 
         let size = view.preferredSize(for: activeDescriptor.shortBadge)
@@ -141,39 +135,6 @@ public final class FloatingIndicatorController {
             return
         }
         update(descriptor: lastDescriptor, settings: settings, customColors: lastCustomColors)
-    }
-
-    private func resolveScreen() -> NSScreen? {
-        if let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-           let windowList = CGWindowListCopyWindowInfo(
-               [.optionOnScreenOnly, .excludeDesktopElements],
-               kCGNullWindowID
-           ) as? [[String: Any]] {
-            let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
-            for info in windowList {
-                guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
-                      ownerPID == frontPID else {
-                    continue
-                }
-                let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
-                guard layer == 0 else { continue }
-                if let alpha = info[kCGWindowAlpha as String] as? Double, alpha <= 0.01 {
-                    continue
-                }
-                guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
-                      let quartzRect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
-                      quartzRect.width >= 100,
-                      quartzRect.height >= 60 else {
-                    continue
-                }
-                let cocoaCenter = CGPoint(x: quartzRect.midX, y: primaryHeight - quartzRect.midY)
-                if let matched = NSScreen.screens.first(where: { $0.frame.contains(cocoaCenter) }) {
-                    return matched
-                }
-                break
-            }
-        }
-        return NSScreen.main ?? NSScreen.screens.first
     }
 
     private func ensurePanel() -> (FloatingIndicatorPanel, FloatingIndicatorPillView) {

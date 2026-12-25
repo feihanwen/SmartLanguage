@@ -2175,3 +2175,76 @@ struct EventTapCircuitBreakerTests {
         #expect(breaker.recordTimeout(now: 26) == .reenableAfter(delaySeconds: 0.5))
     }
 }
+
+private struct TestDetectionEntry: TimestampedDetectionEntry, Equatable, Sendable {
+    let value: String
+    let timestamp: Date
+}
+
+@Suite("DetectionCacheStorage")
+struct DetectionCacheStorageTests {
+    @MainActor
+    @Test("Expired timeout from earlier waiter does not prematurely wake a newer waiter for the same key")
+    func isolatedWaiterTimeout() async {
+        let storage = DetectionCacheStorage<TestDetectionEntry>(maxEntries: 16)
+        let key = "doc:test:1"
+
+        // Task 1 & Waiter A (short 50ms timeout, finishes early at ~15ms)
+        let token1 = storage.allocateToken()
+        storage.startTask(for: key, token: token1, task: Task {})
+        let waiterA = Task { @MainActor in
+            await storage.awaitIfInFlight(for: key, timeoutMs: 50)
+        }
+        try? await Task.sleep(for: .milliseconds(15))
+        let first = TestDetectionEntry(value: "first", timestamp: Date())
+        #expect(storage.complete(for: key, token: token1, result: first))
+        #expect(await waiterA.value == first)
+
+        // Immediately start Task 2 & Waiter B (400ms timeout, finishes at ~120ms, past Waiter A's 50ms timer)
+        let token2 = storage.allocateToken()
+        storage.startTask(for: key, token: token2, task: Task {})
+        let waiterB = Task { @MainActor in
+            await storage.awaitIfInFlight(for: key, timeoutMs: 400)
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        let second = TestDetectionEntry(value: "second", timestamp: Date())
+        #expect(storage.complete(for: key, token: token2, result: second))
+        #expect(await waiterB.value == second)
+    }
+
+    @MainActor
+    @Test("Superseded task cancellation does not clear newer in-flight task and invalidateAll resumes pending waiters")
+    func tokenOwnershipAndDeinitCleanup() async {
+        let storage = DetectionCacheStorage<TestDetectionEntry>(maxEntries: 16)
+        let key = "ui:test:1"
+
+        let token1 = storage.allocateToken()
+        storage.startTask(for: key, token: token1, task: Task {})
+        storage.cancelInFlight(for: key)
+
+        let token2 = storage.allocateToken()
+        storage.startTask(for: key, token: token2, task: Task {})
+
+        let stale = TestDetectionEntry(value: "stale", timestamp: Date())
+        storage.finishCancelled(for: key, token: token1)
+        #expect(!storage.complete(for: key, token: token1, result: stale))
+        #expect(storage.isInFlight(for: key))
+        #expect(storage.cachedResult(for: key) == nil)
+
+        let fresh = TestDetectionEntry(value: "fresh", timestamp: Date())
+        #expect(storage.complete(for: key, token: token2, result: fresh))
+        #expect(!storage.isInFlight(for: key))
+        #expect(storage.cachedResult(for: key) == fresh)
+
+        // Waiter attached before invalidateAll() is woken immediately with nil and dictionary stays clean
+        let pToken = storage.allocateToken()
+        storage.startTask(for: "pending", token: pToken, task: Task {})
+        let pendingWaiter = Task { @MainActor in
+            await storage.awaitIfInFlight(for: "pending", timeoutMs: 5000)
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        storage.invalidateAll()
+        #expect(await pendingWaiter.value == nil)
+        #expect(!storage.isInFlight(for: "pending"))
+    }
+}

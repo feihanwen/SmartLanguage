@@ -42,24 +42,14 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     public func showSettings() {
         if window == nil {
-            let rootView = SettingsView(coordinator: coordinator, onOpenOnboarding: onOpenOnboarding)
-            let hostingController = NSHostingController(rootView: rootView)
-
-            let win = NSWindow(contentViewController: hostingController)
-            win.title = L10n.tr("settings.window_title")
-            win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            win.titlebarAppearsTransparent = true
-            win.titleVisibility = .hidden
-            win.isMovableByWindowBackground = true
-            win.isOpaque = false
-            win.backgroundColor = .clear
-            win.setContentSize(NSSize(width: 740, height: 540))
-            win.contentMinSize = NSSize(width: 660, height: 480)
-            win.isReleasedWhenClosed = false
-            win.center()
-            win.delegate = self
-
-            self.window = win
+            self.window = makeFrostedWindow(
+                rootView: SettingsView(coordinator: coordinator, onOpenOnboarding: onOpenOnboarding),
+                title: L10n.tr("settings.window_title"),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                contentSize: NSSize(width: 740, height: 540),
+                minSize: NSSize(width: 660, height: 480),
+                delegate: self
+            )
         }
 
         isShowing = true

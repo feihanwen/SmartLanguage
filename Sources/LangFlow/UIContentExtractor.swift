@@ -3,10 +3,6 @@ import ApplicationServices
 import Foundation
 import LangFlowCore
 
-private struct SendableAXBox: @unchecked Sendable {
-    let element: AXUIElement?
-}
-
 /// Extracts visible UI / webpage text via bounded Accessibility traversal on a background utility queue
 /// so first-open language detection for `.rememberLast` contexts never blocks the main thread or CGEventTap.
 public final class UIContentExtractor: @unchecked Sendable {
@@ -75,13 +71,13 @@ public final class UIContentExtractor: @unchecked Sendable {
         focusedElement: AXUIElement? = nil
     ) async -> String {
         guard AXIsProcessTrusted() else { return "" }
-        let focusedBox = SendableAXBox(element: focusedElement)
+        let focusedBox = UncheckedSendableBox(value: focusedElement)
         return await withCheckedContinuation { continuation in
             queue.async {
                 let sample = Self.extractSynchronously(
                     pid: pid,
                     isBrowser: isBrowser,
-                    focusedElement: focusedBox.element
+                    focusedElement: focusedBox.value
                 )
                 continuation.resume(returning: sample)
             }
@@ -98,34 +94,21 @@ public final class UIContentExtractor: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(appElement, 0.10)
 
         // Ensure DOM / accessibility trees are materialized for Chromium, Electron, and Safari
-        _ = AXUIElementSetAttributeValue(
-            appElement,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue
-        )
-        if isBrowser {
-            _ = AXUIElementSetAttributeValue(
-                appElement,
-                "AXEnhancedUserInterface" as CFString,
-                kCFBooleanTrue
-            )
-        }
+        AXElementHelper.enableAccessibilityTree(on: appElement, enableEnhanced: isBrowser)
 
         let root: AXUIElement
         if isBrowser {
             if let focusedWebArea = findWebAreaUpward(from: focusedElement)
-                ?? findWebAreaUpward(from: copyAXElement(from: appElement, attribute: kAXFocusedUIElementAttribute as String)) {
+                ?? findWebAreaUpward(from: AXElementHelper.copyElement(from: appElement, attribute: kAXFocusedUIElementAttribute as String)) {
                 root = focusedWebArea
-            } else if let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-                ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String),
+            } else if let window = AXElementHelper.focusedOrMainWindow(of: appElement),
                       let webArea = findWebAreaInWindow(window, deadline: deadline) {
                 root = webArea
             } else {
                 return ""
             }
         } else {
-            guard let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-                ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) else {
+            guard let window = AXElementHelper.focusedOrMainWindow(of: appElement) else {
                 return ""
             }
             root = window
@@ -153,25 +136,21 @@ public final class UIContentExtractor: @unchecked Sendable {
             head += 1
             visited += 1
 
-            let role = stringAttribute(node, key: kAXRoleAttribute as String)
+            let role = AXElementHelper.stringAttribute(node, key: kAXRoleAttribute as String)
 
             if depth > 0, let role, skipRoles.contains(role) {
                 continue
             }
 
-            if let role, textRoles.contains(role) {
-                let subrole = stringAttribute(node, key: kAXSubroleAttribute as String)
-                if subrole != "AXSecureTextField" {
-                    if let raw = extractNodeText(node, role: role) {
-                        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if trimmed.count >= 2 {
-                            let dedupKey = trimmed.count <= 24 ? trimmed.lowercased() : nil
-                            if dedupKey == nil || seenShortTokens.insert(dedupKey!).inserted {
-                                collected.append(trimmed)
-                                totalChars += trimmed.count
-                            }
-                        }
-                    }
+            if let role,
+               textRoles.contains(role),
+               AXElementHelper.stringAttribute(node, key: kAXSubroleAttribute as String) != "AXSecureTextField",
+               let raw = extractNodeText(node, role: role) {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.count >= 2,
+                   trimmed.count > 24 || seenShortTokens.insert(trimmed.lowercased()).inserted {
+                    collected.append(trimmed)
+                    totalChars += trimmed.count
                 }
             }
 
@@ -179,7 +158,7 @@ public final class UIContentExtractor: @unchecked Sendable {
             if role == "AXStaticText" || role == "AXImage" {
                 continue
             }
-            if let children = copyChildren(of: node) {
+            if let children = AXElementHelper.copyChildren(of: node) {
                 let cap = min(children.count, 40)
                 for idx in 0..<cap {
                     queue.append((children[idx], depth + 1))
@@ -192,12 +171,12 @@ public final class UIContentExtractor: @unchecked Sendable {
 
     private static func extractNodeText(_ node: AXUIElement, role: String) -> String? {
         if role == "AXButton" || role == "AXLink" {
-            return stringAttribute(node, key: kAXTitleAttribute as String)
-                ?? stringAttribute(node, key: kAXDescriptionAttribute as String)
-                ?? stringAttribute(node, key: kAXValueAttribute as String)
+            return AXElementHelper.stringAttribute(node, key: kAXTitleAttribute as String)
+                ?? AXElementHelper.stringAttribute(node, key: kAXDescriptionAttribute as String)
+                ?? AXElementHelper.stringAttribute(node, key: kAXValueAttribute as String)
         }
-        return stringAttribute(node, key: kAXValueAttribute as String)
-            ?? stringAttribute(node, key: kAXTitleAttribute as String)
+        return AXElementHelper.stringAttribute(node, key: kAXValueAttribute as String)
+            ?? AXElementHelper.stringAttribute(node, key: kAXTitleAttribute as String)
     }
 
     /// Walks UP `kAXParentAttribute` from a focused element to locate its enclosing `AXWebArea` in O(depth).
@@ -205,10 +184,10 @@ public final class UIContentExtractor: @unchecked Sendable {
         var current = start
         for _ in 0..<24 {
             guard let node = current else { break }
-            if stringAttribute(node, key: kAXRoleAttribute as String) == "AXWebArea" {
+            if AXElementHelper.stringAttribute(node, key: kAXRoleAttribute as String) == "AXWebArea" {
                 return node
             }
-            current = copyAXElement(from: node, attribute: kAXParentAttribute as String)
+            current = AXElementHelper.copyElement(from: node, attribute: kAXParentAttribute as String)
         }
         return nil
     }
@@ -230,7 +209,7 @@ public final class UIContentExtractor: @unchecked Sendable {
             head += 1
             visited += 1
 
-            let role = stringAttribute(node, key: kAXRoleAttribute as String)
+            let role = AXElementHelper.stringAttribute(node, key: kAXRoleAttribute as String)
             if role == "AXWebArea" {
                 return node
             }
@@ -238,44 +217,12 @@ public final class UIContentExtractor: @unchecked Sendable {
             if let role, webAreaSearchSkipRoles.contains(role) {
                 continue
             }
-            if let children = copyChildren(of: node) {
+            if let children = AXElementHelper.copyChildren(of: node) {
                 for child in children {
                     queue.append((child, depth + 1))
                 }
             }
         }
         return nil
-    }
-
-    private static func stringAttribute(_ element: AXUIElement, key: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success,
-              let string = value as? String else {
-            return nil
-        }
-        return string
-    }
-
-    private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            return nil
-        }
-        return unsafeDowncast(value, to: AXUIElement.self)
-    }
-
-    private static func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
-              let array = value as? NSArray else {
-            return nil
-        }
-        return array.compactMap { item in
-            let ref = item as CFTypeRef
-            guard CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-            return unsafeDowncast(ref, to: AXUIElement.self)
-        }
     }
 }

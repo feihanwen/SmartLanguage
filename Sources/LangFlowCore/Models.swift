@@ -223,46 +223,46 @@ public enum NotchHUDStyle: String, Codable, CaseIterable, Equatable, Hashable, S
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let raw = try container.decode(String.self)
-        if let direct = NotchHUDStyle(rawValue: raw) {
-            self = direct
-        } else if raw == "auroraGlow" {
-            self = .morphSwitcher
-        } else {
-            self = .classicWings
-        }
+        self = NotchHUDStyle(rawValue: raw) ?? (raw == "auroraGlow" ? .morphSwitcher : .classicWings)
     }
 }
 
 public enum NotchColorPalette {
-    public static func normalizeHex(_ raw: String) -> String? {
+    private static func parseHexValue(_ raw: String) -> UInt32? {
         var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("#") {
             cleaned.removeFirst()
         }
-        guard cleaned.count == 6,
-              UInt32(cleaned, radix: 16) != nil else {
-            return nil
-        }
-        return "#" + cleaned.uppercased()
+        guard cleaned.count == 6 else { return nil }
+        return UInt32(cleaned, radix: 16)
     }
 
-    public static func defaultHex(for descriptor: InputSourceDescriptor) -> String {
+    public static func normalizeHex(_ raw: String) -> String? {
+        guard let value = parseHexValue(raw) else { return nil }
+        return String(format: "#%06X", value)
+    }
+
+    private static func defaultColorPair(for descriptor: InputSourceDescriptor) -> (primary: String, secondary: String) {
         let primaryLang = descriptor.languages.first?.lowercased() ?? ""
         let lowerID = descriptor.id.lowercased()
 
         if primaryLang.hasPrefix("zh") || lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("rime") || lowerID.contains("sogou") {
-            return "#FF9F0A"
+            return ("#FF9F0A", "#FF5E3A")
         }
         if primaryLang.hasPrefix("en") || lowerID.contains("keylayout.abc") || lowerID.contains("keylayout.us") {
-            return "#5AC8FA"
+            return ("#5AC8FA", "#0A84FF")
         }
         if primaryLang.hasPrefix("ja") || lowerID.contains("kotoeri") || lowerID.contains("japanese") {
-            return "#FF6B8A"
+            return ("#FF6B8A", "#FF375F")
         }
         if primaryLang.hasPrefix("ko") || lowerID.contains("korean") {
-            return "#30D158"
+            return ("#30D158", "#00C7BE")
         }
-        return descriptor.isIME ? "#FF9F0A" : "#BF5AF2"
+        return descriptor.isIME ? ("#FF9F0A", "#FF5E3A") : ("#BF5AF2", "#6E56CF")
+    }
+
+    public static func defaultHex(for descriptor: InputSourceDescriptor) -> String {
+        defaultColorPair(for: descriptor).primary
     }
 
     public static func resolvedHex(for descriptor: InputSourceDescriptor, customColors: [String: String]) -> String {
@@ -281,28 +281,11 @@ public enum NotchColorPalette {
             let b2 = max(0.0, min(1.0, rgb.b * 0.88 + 0.12))
             return hexString(r: r2, g: g2, b: b2)
         }
-        let primaryLang = descriptor.languages.first?.lowercased() ?? ""
-        let lowerID = descriptor.id.lowercased()
-
-        if primaryLang.hasPrefix("zh") || lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("rime") || lowerID.contains("sogou") {
-            return "#FF5E3A"
-        }
-        if primaryLang.hasPrefix("en") || lowerID.contains("keylayout.abc") || lowerID.contains("keylayout.us") {
-            return "#0A84FF"
-        }
-        if primaryLang.hasPrefix("ja") || lowerID.contains("kotoeri") || lowerID.contains("japanese") {
-            return "#FF375F"
-        }
-        if primaryLang.hasPrefix("ko") || lowerID.contains("korean") {
-            return "#00C7BE"
-        }
-        return descriptor.isIME ? "#FF5E3A" : "#6E56CF"
+        return defaultColorPair(for: descriptor).secondary
     }
 
     public static func rgbComponents(fromHex hex: String) -> (r: Double, g: Double, b: Double)? {
-        guard let normalized = normalizeHex(hex) else { return nil }
-        let valueStr = String(normalized.dropFirst())
-        guard let value = UInt32(valueStr, radix: 16) else { return nil }
+        guard let value = parseHexValue(hex) else { return nil }
         let r = Double((value >> 16) & 0xFF) / 255.0
         let g = Double((value >> 8) & 0xFF) / 255.0
         let b = Double(value & 0xFF) / 255.0
@@ -396,10 +379,11 @@ public struct FloatingIndicatorSettings: Codable, Equatable, Hashable, Sendable 
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
-        self.corner = try container.decodeIfPresent(FloatingIndicatorCorner.self, forKey: .corner) ?? .topRight
-        let rawOpacity = try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.88
-        self.opacity = min(1.0, max(0.4, rawOpacity))
+        self.init(
+            isEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
+            corner: try container.decodeIfPresent(FloatingIndicatorCorner.self, forKey: .corner) ?? .topRight,
+            opacity: try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.88
+        )
     }
 }
 
@@ -545,16 +529,16 @@ public struct DocumentLanguageSettings: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.perDocumentMemoryEnabled = try container.decodeIfPresent(Bool.self, forKey: .perDocumentMemoryEnabled) ?? true
-        self.autoDetectEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoDetectEnabled) ?? true
-        let rawThreshold = try container.decodeIfPresent(Double.self, forKey: .bilingualThreshold) ?? Self.defaultThreshold
-        self.bilingualThreshold = min(Self.maxThreshold, max(Self.minThreshold, rawThreshold))
-        let rawMinUnits = try container.decodeIfPresent(Double.self, forKey: .minEffectiveUnits) ?? 15.0
-        self.minEffectiveUnits = min(200.0, max(4.0, rawMinUnits))
-        self.enableWord = try container.decodeIfPresent(Bool.self, forKey: .enableWord) ?? true
-        self.enablePowerPoint = try container.decodeIfPresent(Bool.self, forKey: .enablePowerPoint) ?? true
-        self.enableGoogleDocs = try container.decodeIfPresent(Bool.self, forKey: .enableGoogleDocs) ?? true
-        self.languageInputSourceOverrides = try container.decodeIfPresent([String: String].self, forKey: .languageInputSourceOverrides) ?? [:]
+        self.init(
+            perDocumentMemoryEnabled: try container.decodeIfPresent(Bool.self, forKey: .perDocumentMemoryEnabled) ?? true,
+            autoDetectEnabled: try container.decodeIfPresent(Bool.self, forKey: .autoDetectEnabled) ?? true,
+            bilingualThreshold: try container.decodeIfPresent(Double.self, forKey: .bilingualThreshold) ?? Self.defaultThreshold,
+            minEffectiveUnits: try container.decodeIfPresent(Double.self, forKey: .minEffectiveUnits) ?? 15.0,
+            enableWord: try container.decodeIfPresent(Bool.self, forKey: .enableWord) ?? true,
+            enablePowerPoint: try container.decodeIfPresent(Bool.self, forKey: .enablePowerPoint) ?? true,
+            enableGoogleDocs: try container.decodeIfPresent(Bool.self, forKey: .enableGoogleDocs) ?? true,
+            languageInputSourceOverrides: try container.decodeIfPresent([String: String].self, forKey: .languageInputSourceOverrides) ?? [:]
+        )
     }
 }
 
@@ -778,29 +762,16 @@ public struct SupportedBrowser: Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var appleScriptSource: String {
-        switch scriptKind {
-        case .safari:
-            return """
-            tell application id "\(bundleIdentifier)"
-                if (count of windows) > 0 then
-                    try
-                        return URL of current tab of front window
-                    end try
-                end if
-            end tell
-            return ""
-            """
-        case .chromium:
-            return """
-            tell application id "\(bundleIdentifier)"
-                if (count of windows) > 0 then
-                    try
-                        return URL of active tab of front window
-                    end try
-                end if
-            end tell
-            return ""
-            """
-        }
+        let tabRef = (scriptKind == .safari) ? "current tab" : "active tab"
+        return """
+        tell application id "\(bundleIdentifier)"
+            if (count of windows) > 0 then
+                try
+                    return URL of \(tabRef) of front window
+                end try
+            end if
+        end tell
+        return ""
+        """
     }
 }

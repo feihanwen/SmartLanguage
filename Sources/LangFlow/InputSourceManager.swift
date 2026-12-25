@@ -137,10 +137,6 @@ public final class InputSourceManager: ObservableObject {
                 continue
             }
 
-            let localizedName = stringProperty(source, key: kTISPropertyLocalizedName) ?? id
-            let languages = stringArrayProperty(source, key: kTISPropertyInputSourceLanguages)
-            let isInputMode = (sourceType == (kTISTypeKeyboardInputMode as String))
-
             if sourceType == (kTISTypeKeyboardLayout as String),
                boolProperty(source, key: kTISPropertyInputSourceIsASCIICapable) == true {
                 if id == "com.apple.keylayout.ABC" || id == "com.apple.keylayout.US" || detectedASCIILayout == nil {
@@ -148,13 +144,7 @@ public final class InputSourceManager: ObservableObject {
                 }
             }
 
-            let descriptor = InputSourceDescriptor(
-                id: id,
-                localizedName: localizedName,
-                languages: languages,
-                isInputMode: isInputMode,
-                sourceType: sourceType
-            )
+            let descriptor = makeDescriptor(from: source, id: id, sourceType: sourceType)
 
             newMap[id] = source
             newDescriptorMap[id] = descriptor
@@ -192,19 +182,21 @@ public final class InputSourceManager: ObservableObject {
         if let found = descriptorsByID[id] {
             currentInputSource = found
         } else {
-            let localizedName = stringProperty(currentRef, key: kTISPropertyLocalizedName) ?? id
-            let languages = stringArrayProperty(currentRef, key: kTISPropertyInputSourceLanguages)
-            let sourceType = stringProperty(currentRef, key: kTISPropertyInputSourceType) ?? ""
-            let desc = InputSourceDescriptor(
-                id: id,
-                localizedName: localizedName,
-                languages: languages,
-                isInputMode: sourceType == (kTISTypeKeyboardInputMode as String),
-                sourceType: sourceType
-            )
+            let desc = makeDescriptor(from: currentRef, id: id)
             descriptorsByID[id] = desc
             currentInputSource = desc
         }
+    }
+
+    private func makeDescriptor(from source: TISInputSource, id: String, sourceType: String? = nil) -> InputSourceDescriptor {
+        let resolvedType = sourceType ?? stringProperty(source, key: kTISPropertyInputSourceType) ?? ""
+        return InputSourceDescriptor(
+            id: id,
+            localizedName: stringProperty(source, key: kTISPropertyLocalizedName) ?? id,
+            languages: stringArrayProperty(source, key: kTISPropertyInputSourceLanguages),
+            isInputMode: resolvedType == (kTISTypeKeyboardInputMode as String),
+            sourceType: resolvedType
+        )
     }
 
     /// Cheap manual-switch probe invoked shortly after CapsLock / Globe / Ctrl+Space etc.
@@ -227,14 +219,12 @@ public final class InputSourceManager: ObservableObject {
             return false
         }
 
-        guard let targetSource = rawSourcesByID[id] else {
+        if rawSourcesByID[id] == nil {
             reloadAvailableSources()
-            guard let retried = rawSourcesByID[id] else {
-                return false
-            }
-            return performSelect(target: retried, id: id, reason: reason, useIMEWorkaround: useIMEWorkaround)
         }
-
+        guard let targetSource = rawSourcesByID[id] else {
+            return false
+        }
         return performSelect(target: targetSource, id: id, reason: reason, useIMEWorkaround: useIMEWorkaround)
     }
 
@@ -247,12 +237,6 @@ public final class InputSourceManager: ObservableObject {
         useIMEWorkaround: Bool,
         maxWaitMilliseconds: Int = 110
     ) async -> Bool {
-        refreshCurrentSource()
-
-        guard currentInputSource?.id != id else {
-            return false
-        }
-
         guard selectInputSource(id: id, reason: reason, useIMEWorkaround: useIMEWorkaround) else {
             return false
         }
@@ -261,32 +245,15 @@ public final class InputSourceManager: ObservableObject {
         let myGeneration = switchGeneration
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(max(20, maxWaitMilliseconds)))
 
-        if isInIntermediateFlush {
-            // Wait for the IME->IME flush + re-select sequence to land (with strict hard ceiling).
-            await waitForSource(id: id, generation: myGeneration, deadline: deadline)
-            let settleMs = 25
-            if ContinuousClock.now < deadline {
-                let remaining = ContinuousClock.now.duration(to: deadline)
-                let settle = minDuration(remaining, .milliseconds(settleMs))
-                try? await Task.sleep(for: settle)
-            }
-        } else {
-            refreshCurrentSource()
-            if currentInputSource?.id != id {
-                await waitForSource(id: id, generation: myGeneration, deadline: deadline)
-            }
-            let settleMs = targetIsIME ? 12 : 8
-            if ContinuousClock.now < deadline {
-                let remaining = ContinuousClock.now.duration(to: deadline)
-                let settle = minDuration(remaining, .milliseconds(settleMs))
-                try? await Task.sleep(for: settle)
-            }
+        let settleMs = isInIntermediateFlush ? 25 : (targetIsIME ? 12 : 8)
+        await waitForSource(id: id, generation: myGeneration, deadline: deadline)
+        if ContinuousClock.now < deadline {
+            let remaining = ContinuousClock.now.duration(to: deadline)
+            try? await Task.sleep(for: min(remaining, .milliseconds(settleMs)))
         }
 
         refreshCurrentSource()
-        if currentInputSource?.id == id, let desc = currentInputSource {
-            emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
-        } else if let desc = descriptor(for: id) {
+        if let desc = (currentInputSource?.id == id ? currentInputSource : nil) ?? descriptor(for: id) {
             emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
         }
         return true
@@ -327,10 +294,6 @@ public final class InputSourceManager: ObservableObject {
         }
     }
 
-    private func minDuration(_ a: Duration, _ b: Duration) -> Duration {
-        a < b ? a : b
-    }
-
     private func performSelect(
         target: TISInputSource,
         id: String,
@@ -339,8 +302,7 @@ public final class InputSourceManager: ObservableObject {
     ) -> Bool {
         let previousID = currentInputSource?.id
         let previousIsIME = previousID.flatMap { descriptor(for: $0)?.isIME } ?? false
-        let targetDescriptor = descriptor(for: id)
-        let targetIsIME = targetDescriptor?.isIME ?? false
+        let targetIsIME = descriptor(for: id)?.isIME ?? false
 
         pendingRetryTask?.cancel()
         resumeWaiterIfMatches(force: true)
@@ -362,8 +324,7 @@ public final class InputSourceManager: ObservableObject {
 
         if needsFlushBounce,
            let flushID = asciiLayoutID,
-           let flushSource = rawSourcesByID[flushID],
-           (reason == .inputFocus || reason == .typingKey || reason == .manualTest) {
+           let flushSource = rawSourcesByID[flushID] {
             // Only IME -> different IME: flush directly through ASCII layout (2 TIS calls instead of 3).
             isInIntermediateFlush = true
             let flushStatus = TISSelectInputSource(flushSource)
@@ -386,25 +347,17 @@ public final class InputSourceManager: ObservableObject {
                 self.extendProgrammaticSuppression(seconds: 0.25)
                 TISSelectInputSource(targetRef)
                 self.refreshCurrentSource()
-                if self.currentInputSource?.id == id {
+                if let desc = self.currentInputSource, desc.id == id {
                     self.lastNotifiedSourceID = id
                     self.resumeWaiterIfMatches(sourceID: id)
-                    if let desc = self.currentInputSource {
-                        self.onInputSourceChanged?(desc, true)
-                        self.emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
-                    }
+                    self.onInputSourceChanged?(desc, true)
+                    self.emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
                 }
 
                 if reason == .inputFocus {
                     try? await Task.sleep(for: .milliseconds(60))
                     guard self.switchGeneration == myGeneration else { return }
-                    self.refreshCurrentSource()
-                    if self.currentInputSource?.id != id, let src = self.rawSourcesByID[id] {
-                        self.lastProgrammaticTargetID = id
-                        self.extendProgrammaticSuppression(seconds: 0.25)
-                        TISSelectInputSource(src)
-                        self.refreshCurrentSource()
-                    }
+                    self.reselectTargetIfMismatch(id: id)
                 }
             }
             return true
@@ -418,75 +371,58 @@ public final class InputSourceManager: ObservableObject {
 
         refreshCurrentSource()
 
-        if currentInputSource?.id == id, let desc = currentInputSource ?? targetDescriptor {
+        if let desc = currentInputSource, desc.id == id {
             lastNotifiedSourceID = id
             onInputSourceChanged?(desc, true)
             emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
         }
 
-        if useIMEWorkaround && targetIsIME && (reason == .inputFocus || reason == .typingKey || reason == .manualTest) {
-            pendingRetryTask = Task { @MainActor [weak self] in
-                let checkDelayMs = (reason == .typingKey) ? 20 : 35
-                try? await Task.sleep(for: .milliseconds(checkDelayMs))
-                guard let self, self.switchGeneration == myGeneration else { return }
-                self.refreshCurrentSource()
-                if self.currentInputSource?.id != id, let targetRef = self.rawSourcesByID[id] {
-                    self.lastProgrammaticTargetID = id
-                    self.extendProgrammaticSuppression(seconds: 0.25)
-                    TISSelectInputSource(targetRef)
-                    self.refreshCurrentSource()
-                }
-                if self.currentInputSource?.id == id, let desc = self.currentInputSource {
-                    let changed = (self.lastNotifiedSourceID != id)
-                    self.lastNotifiedSourceID = id
-                    self.resumeWaiterIfMatches(sourceID: id)
-                    if changed {
-                        self.onInputSourceChanged?(desc, true)
-                    }
-                    self.emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
-                }
-            }
+        if useIMEWorkaround && targetIsIME {
+            let checkDelayMs = (reason == .typingKey) ? 20 : 35
+            scheduleVerificationTask(delayMs: checkDelayMs, retryOnMismatch: true, targetID: id, generation: myGeneration)
         } else if reason == .inputFocus {
             // Re-verify after focus/app activation settles (~60ms) so macOS focus transition doesn't revert the switch.
-            pendingRetryTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(60))
-                guard let self, self.switchGeneration == myGeneration else { return }
-                self.refreshCurrentSource()
-                if self.currentInputSource?.id != id, let src = self.rawSourcesByID[id] {
-                    self.lastProgrammaticTargetID = id
-                    self.extendProgrammaticSuppression(seconds: 0.25)
-                    TISSelectInputSource(src)
-                    self.refreshCurrentSource()
-                }
-                if self.currentInputSource?.id == id, let desc = self.currentInputSource {
-                    let changed = (self.lastNotifiedSourceID != id)
-                    self.lastNotifiedSourceID = id
-                    self.resumeWaiterIfMatches(sourceID: id)
-                    if changed {
-                        self.onInputSourceChanged?(desc, true)
-                    }
-                    self.emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
-                }
-            }
+            scheduleVerificationTask(delayMs: 60, retryOnMismatch: true, targetID: id, generation: myGeneration)
         } else if currentInputSource?.id != id {
             // Async confirmation fallback for non-inputFocus paths (e.g. manualTest / typingKey without IME workaround)
-            pendingRetryTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(35))
-                guard let self, self.switchGeneration == myGeneration else { return }
-                self.refreshCurrentSource()
-                if self.currentInputSource?.id == id, let desc = self.currentInputSource {
-                    let changed = (self.lastNotifiedSourceID != id)
-                    self.lastNotifiedSourceID = id
-                    self.resumeWaiterIfMatches(sourceID: id)
-                    if changed {
-                        self.onInputSourceChanged?(desc, true)
-                    }
-                    self.emitNotchIfNeeded(desc, isProgrammatic: true, generation: myGeneration)
-                }
-            }
+            scheduleVerificationTask(delayMs: 35, retryOnMismatch: false, targetID: id, generation: myGeneration)
         }
 
         return true
+    }
+
+    private func reselectTargetIfMismatch(id: String) {
+        refreshCurrentSource()
+        if currentInputSource?.id != id, let targetRef = rawSourcesByID[id] {
+            lastProgrammaticTargetID = id
+            extendProgrammaticSuppression(seconds: 0.25)
+            TISSelectInputSource(targetRef)
+            refreshCurrentSource()
+        }
+    }
+
+    private func notifyVerifiedSelection(id: String, generation: UInt64) {
+        guard let desc = currentInputSource, desc.id == id else { return }
+        let changed = (lastNotifiedSourceID != id)
+        lastNotifiedSourceID = id
+        resumeWaiterIfMatches(sourceID: id)
+        if changed {
+            onInputSourceChanged?(desc, true)
+        }
+        emitNotchIfNeeded(desc, isProgrammatic: true, generation: generation)
+    }
+
+    private func scheduleVerificationTask(delayMs: Int, retryOnMismatch: Bool, targetID: String, generation: UInt64) {
+        pendingRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            guard let self, self.switchGeneration == generation else { return }
+            if retryOnMismatch {
+                self.reselectTargetIfMismatch(id: targetID)
+            } else {
+                self.refreshCurrentSource()
+            }
+            self.notifyVerifiedSelection(id: targetID, generation: generation)
+        }
     }
 
     private func emitNotchIfNeeded(_ descriptor: InputSourceDescriptor, isProgrammatic: Bool, generation: UInt64) {

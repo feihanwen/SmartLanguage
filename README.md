@@ -11,7 +11,7 @@
 纯原生 Swift · **~23 MB 内存 · 0.1% CPU · 0% GPU** · 100% 本地无遥测
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Download DMG](https://img.shields.io/badge/Download-v1.2.1%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-v1.2.2%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
 [![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隐私)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
@@ -63,7 +63,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 **方式三：手动下载**
 
-1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下载 **`SmartLanguage_v1.2.1_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
+1. 前往 [Releases](https://github.com/feihanwen/SmartLanguage/releases/latest) 下载 **`SmartLanguage_v1.2.2_arm64.dmg`**（macOS 14.0+，Apple Silicon）。
 2. 打开 `.dmg`，将 `SmartLanguage.app` 拖入「应用程序」。
 3. 首次打开若被拦截，**右键 `SmartLanguage.app` → 打开**，或执行：
    ```bash

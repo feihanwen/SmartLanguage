@@ -5,18 +5,10 @@ import Foundation
 import LangFlowCore
 import os
 
-private struct SendableAXBox: @unchecked Sendable {
-    let element: AXUIElement?
-}
-
-private struct SendableAXElement: @unchecked Sendable {
-    let element: AXUIElement
-}
-
 private struct ClickProbeResult: Sendable {
-    let focusedElement: SendableAXBox
+    let focusedElement: UncheckedSendableBox<AXUIElement?>
     let focusedAttrs: AXElementAttributes?
-    let candidateElement: SendableAXBox
+    let candidateElement: UncheckedSendableBox<AXUIElement?>
     let hitRole: String?
     let focusedRole: String?
     let focusedEditable: Bool
@@ -29,7 +21,7 @@ private struct ClickProbeResult: Sendable {
 }
 
 private struct FocusChangeProbeResult: Sendable {
-    let focusedElement: SendableAXBox
+    let focusedElement: UncheckedSendableBox<AXUIElement?>
     let focusedAttrs: AXElementAttributes?
     let focusedRole: String?
     let isEditable: Bool
@@ -219,14 +211,7 @@ public final class InputFocusMonitor {
             NSEvent.removeMonitor(existing)
             mouseMonitor = nil
         }
-        focusProbeTask?.cancel()
-        focusProbeTask = nil
-        focusChangeTask?.cancel()
-        focusChangeTask = nil
-        attachRetryTask?.cancel()
-        attachRetryTask = nil
-        pendingClickTask?.cancel()
-        pendingClickTask = nil
+        cancelFocusTasks(includePendingClick: true)
         detachObserverOnly()
         stateMachine.resetSession()
         activeInputElement = nil
@@ -239,12 +224,8 @@ public final class InputFocusMonitor {
         _ = stateMachine.appActivated(bundleID: bundleID, now: now)
         activeInputElement = nil
         cachedFocusedAttrs = nil
-        focusProbeTask?.cancel()
-        focusProbeTask = nil
-        focusChangeTask?.cancel()
-        focusChangeTask = nil
-        attachRetryTask?.cancel()
-        attachRetryTask = nil
+        // Deliberately keep pendingClickTask alive so cross-app clicks racing with activation still fire.
+        cancelFocusTasks(includePendingClick: false)
 
         detachObserverOnly()
         activeBundleID = bundleID
@@ -273,23 +254,9 @@ public final class InputFocusMonitor {
         let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, 0.15)
 
-        let appBox = SendableAXElement(element: appElement)
-        let enableEnhanced = SupportedBrowser.match(bundleIdentifier: bundleID)?.scriptKind == .chromium
-            || Self.enhancedUIBundleIDs.contains(bundleID)
+        let appBox = UncheckedSendableBox(value: appElement)
         axQueue.async {
-            AXUIElementSetMessagingTimeout(appBox.element, 0.15)
-            _ = AXUIElementSetAttributeValue(
-                appBox.element,
-                "AXManualAccessibility" as CFString,
-                kCFBooleanTrue
-            )
-            if enableEnhanced {
-                _ = AXUIElementSetAttributeValue(
-                    appBox.element,
-                    "AXEnhancedUserInterface" as CFString,
-                    kCFBooleanTrue
-                )
-            }
+            Self.enableAccessibilityTree(on: appBox.value, bundleID: bundleID, timeout: 0.15)
         }
 
         var observer: AXObserver?
@@ -350,15 +317,21 @@ public final class InputFocusMonitor {
         }
     }
 
-    public func detach() {
+    private func cancelFocusTasks(includePendingClick: Bool) {
         focusProbeTask?.cancel()
         focusProbeTask = nil
         focusChangeTask?.cancel()
         focusChangeTask = nil
         attachRetryTask?.cancel()
         attachRetryTask = nil
-        pendingClickTask?.cancel()
-        pendingClickTask = nil
+        if includePendingClick {
+            pendingClickTask?.cancel()
+            pendingClickTask = nil
+        }
+    }
+
+    public func detach() {
+        cancelFocusTasks(includePendingClick: true)
         detachObserverOnly()
         activeBundleID = nil
         activePID = nil
@@ -367,15 +340,14 @@ public final class InputFocusMonitor {
     }
 
     public func notifyBrowserContextChanged() {
-        _ = stateMachine.browserContextChanged(now: ProcessInfo.processInfo.systemUptime)
-        activeInputElement = nil
-        cachedFocusedAttrs = nil
-        if let bundleID = activeBundleID, let pid = activePID {
-            scheduleFocusPreCache(bundleID: bundleID, pid: pid)
-        }
+        handleContextChanged()
     }
 
     public func notifyDocumentContextChanged() {
+        handleContextChanged()
+    }
+
+    private func handleContextChanged() {
         _ = stateMachine.browserContextChanged(now: ProcessInfo.processInfo.systemUptime)
         activeInputElement = nil
         cachedFocusedAttrs = nil
@@ -406,6 +378,11 @@ public final class InputFocusMonitor {
             self.stopAllMonitors()
             self.onAccessibilityRevoked?()
         }
+        keyboardTap.onCircuitTripped = { [weak self] in
+            guard let self else { return }
+            Self.logger.error("KeyboardTriggerTap circuit breaker tripped; cooling down")
+            self.onDiagnosticEvent?("KeyboardTriggerTap · circuit breaker tripped (60s cooldown)")
+        }
         keyboardTap.onKeyDownDecision = { [weak self] keyCode, flags in
             guard let self else { return .passThrough }
             return self.evaluateTypingKeyDown(keyCode: keyCode, flags: flags)
@@ -426,18 +403,11 @@ public final class InputFocusMonitor {
             guard let self, !Task.isCancelled else { return }
             guard self.activePID == pid, self.activeBundleID == bundleID, self.keyboardTap.isAccessibilityTrusted else { return }
 
-            let existingBox = SendableAXBox(element: self.axAppElement)
-            let firstAttrs: AXElementAttributes? = await withCheckedContinuation { continuation in
-                self.axQueue.async {
-                    let appElement = existingBox.element ?? Self.makeConfiguredAppElement(pid: pid, bundleID: bundleID)
-                    AXUIElementSetMessagingTimeout(appElement, 0.10)
-                    if let focused = Self.copyFocusedElement(from: appElement, pid: pid, systemTimeout: 0.10) {
-                        continuation.resume(returning: Self.extractAttributes(from: focused))
-                    } else {
-                        continuation.resume(returning: nil)
-                    }
-                }
-            }
+            let firstAttrs = await self.probeFocusedAttributes(
+                pid: pid,
+                bundleID: bundleID,
+                reassertManualAccessibility: false
+            )
             guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID else { return }
             if let firstAttrs {
                 self.cachedFocusedAttrs = firstAttrs
@@ -448,26 +418,38 @@ public final class InputFocusMonitor {
             // Second probe for slower cold-start Electron/Chromium/native apps
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID, self.keyboardTap.isAccessibilityTrusted else { return }
-            let retryBox = SendableAXBox(element: self.axAppElement)
-            let secondAttrs: AXElementAttributes? = await withCheckedContinuation { continuation in
-                self.axQueue.async {
-                    let appElement = retryBox.element ?? Self.makeConfiguredAppElement(pid: pid, bundleID: bundleID)
-                    AXUIElementSetMessagingTimeout(appElement, 0.10)
+            let secondAttrs = await self.probeFocusedAttributes(
+                pid: pid,
+                bundleID: bundleID,
+                reassertManualAccessibility: true
+            )
+            guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID else { return }
+            if let secondAttrs {
+                self.cachedFocusedAttrs = secondAttrs
+            }
+        }
+    }
+
+    private func probeFocusedAttributes(
+        pid: pid_t,
+        bundleID: String,
+        reassertManualAccessibility: Bool
+    ) async -> AXElementAttributes? {
+        let existingBox = UncheckedSendableBox(value: axAppElement)
+        return await withCheckedContinuation { continuation in
+            axQueue.async {
+                let appElement = existingBox.value ?? Self.makeConfiguredAppElement(pid: pid, bundleID: bundleID)
+                AXUIElementSetMessagingTimeout(appElement, 0.10)
+                if reassertManualAccessibility {
                     _ = AXUIElementSetAttributeValue(
                         appElement,
                         "AXManualAccessibility" as CFString,
                         kCFBooleanTrue
                     )
-                    if let focused = Self.copyFocusedElement(from: appElement, pid: pid, systemTimeout: 0.10) {
-                        continuation.resume(returning: Self.extractAttributes(from: focused))
-                    } else {
-                        continuation.resume(returning: nil)
-                    }
                 }
-            }
-            guard !Task.isCancelled, self.activePID == pid, self.activeBundleID == bundleID else { return }
-            if let secondAttrs {
-                self.cachedFocusedAttrs = secondAttrs
+                let attrs = Self.copyFocusedElement(from: appElement, pid: pid, systemTimeout: 0.10)
+                    .map(Self.extractAttributes(from:))
+                continuation.resume(returning: attrs)
             }
         }
     }
@@ -532,38 +514,30 @@ public final class InputFocusMonitor {
             return .passThrough
         }
 
-        let resolution = check(bundleID, pid, roleLabel)
-        let needsSwitch: Bool
         let switchClosure: (() async -> String)?
-        switch resolution {
-        case .noSwitchNeeded:
-            needsSwitch = false
-            switchClosure = nil
-        case .switchRequired(let perform):
-            needsSwitch = true
+        if case .switchRequired(let perform) = check(bundleID, pid, roleLabel) {
             switchClosure = perform
+        } else {
+            switchClosure = nil
         }
 
         let action = stateMachine.typingKeyPressed(
             isTypingTarget: true,
-            needsLanguageSwitch: needsSwitch
+            needsLanguageSwitch: switchClosure != nil
         )
-
-        switch action {
-        case .passThrough, .markSessionWithoutSwitch:
+        guard action == .interceptAndSwitch, let perform = switchClosure else {
             return .passThrough
-        case .interceptAndSwitch:
-            guard let perform = switchClosure else { return .passThrough }
-            let appName = frontApp.localizedName ?? bundleID
-            return .interceptAndSwitch { [weak self] in
-                let start = ContinuousClock.now
-                let outcome = await perform()
-                let elapsed = start.duration(to: .now)
-                let ms = Int((Double(elapsed.components.seconds) * 1000.0) + (Double(elapsed.components.attoseconds) / 1e15))
-                let summary = "\(appName) · key[\(roleLabel)] → \(outcome) (\(ms)ms)"
-                Self.logger.info("\(summary, privacy: .public)")
-                self?.onDiagnosticEvent?(summary)
-            }
+        }
+
+        let appName = frontApp.localizedName ?? bundleID
+        return .interceptAndSwitch { [weak self] in
+            let start = ContinuousClock.now
+            let outcome = await perform()
+            let elapsed = start.duration(to: .now)
+            let ms = Int((Double(elapsed.components.seconds) * 1000.0) + (Double(elapsed.components.attoseconds) / 1e15))
+            let summary = "\(appName) · key[\(roleLabel)] → \(outcome) (\(ms)ms)"
+            Self.logger.info("\(summary, privacy: .public)")
+            self?.onDiagnosticEvent?(summary)
         }
     }
 
@@ -654,13 +628,13 @@ public final class InputFocusMonitor {
         let targetPID = frontApp.processIdentifier
         let appName = frontApp.localizedName ?? bundleID
         let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
-        let existingAppBox = SendableAXBox(element: (targetPID == activePID) ? axAppElement : nil)
-        let activeInputBox = SendableAXBox(element: activeInputElement)
+        let existingAppBox = UncheckedSendableBox(value: (targetPID == activePID) ? axAppElement : nil)
+        let activeInputBox = UncheckedSendableBox(value: activeInputElement)
 
         let probe: ClickProbeResult = await withCheckedContinuation { continuation in
             axQueue.async {
                 let deadline = CFAbsoluteTimeGetCurrent() + 0.15
-                let targetAppElement = existingAppBox.element ?? Self.makeConfiguredAppElement(pid: targetPID, bundleID: bundleID)
+                let targetAppElement = existingAppBox.value ?? Self.makeConfiguredAppElement(pid: targetPID, bundleID: bundleID)
                 AXUIElementSetMessagingTimeout(targetAppElement, 0.10)
 
                 let rawHitElement = Self.rawElementAt(point: quartzPoint, in: targetAppElement)
@@ -675,25 +649,24 @@ public final class InputFocusMonitor {
                 let focusedElement = (CFAbsoluteTimeGetCurrent() < deadline)
                     ? Self.copyFocusedElement(from: targetAppElement, pid: targetPID, systemTimeout: 0.10)
                     : nil
-                let focusedAttrs = (focusedElement != nil && CFAbsoluteTimeGetCurrent() < deadline)
-                    ? focusedElement.map { Self.extractAttributes(from: $0) }
-                    : nil
+                let focusedAttrs: AXElementAttributes?
+                let clickInsideFocused: Bool
+                if let focusedElement, CFAbsoluteTimeGetCurrent() < deadline {
+                    focusedAttrs = Self.extractAttributes(from: focusedElement)
+                    clickInsideFocused = Self.elementFrame(focusedElement)?.contains(quartzPoint) ?? false
+                } else {
+                    focusedAttrs = nil
+                    clickInsideFocused = false
+                }
                 let focusedRole = focusedAttrs?.role
                 let focusedEditable = focusedAttrs.map { InputElementClassifier.isEditableInput($0) } ?? false
-                let clickInsideFocused = (focusedElement != nil && CFAbsoluteTimeGetCurrent() < deadline)
-                    ? (focusedElement.flatMap { Self.elementFrame($0)?.contains(quartzPoint) } ?? false)
-                    : false
 
                 let editableHitElement: AXUIElement?
                 if isBrowser && !focusedEditable, let candidate = rawEditableHit, CFAbsoluteTimeGetCurrent() < deadline {
                     let candidateAttrs = Self.extractAttributes(from: candidate)
-                    if let r = candidateAttrs.role, Self.directInputRoles.contains(r) {
-                        editableHitElement = candidate
-                    } else if candidateAttrs.isEditable == true {
-                        editableHitElement = candidate
-                    } else {
-                        editableHitElement = nil
-                    }
+                    let isDirectOrEditable = candidateAttrs.role.map(Self.directInputRoles.contains) == true
+                        || candidateAttrs.isEditable == true
+                    editableHitElement = isDirectOrEditable ? candidate : nil
                 } else {
                     editableHitElement = rawEditableHit
                 }
@@ -726,7 +699,7 @@ public final class InputFocusMonitor {
                     ?? ((focusedEditable && clickInsideFocused) ? focusedElement : nil)
                     ?? (usedIBeamFallback ? (focusedElement ?? rawHitElement) : nil)
 
-                let isSame = Self.sameElement(candidateElement, activeInputBox.element)
+                let isSame = Self.sameElement(candidateElement, activeInputBox.value)
                 let roleLabel = usedIBeamFallback
                     ? "IBeam(\(hitRole ?? "nil"))"
                     : (candidateElement.flatMap {
@@ -735,9 +708,9 @@ public final class InputFocusMonitor {
                     } ?? hitRole ?? focusedRole ?? "nil")
 
                 continuation.resume(returning: ClickProbeResult(
-                    focusedElement: SendableAXBox(element: focusedElement),
+                    focusedElement: UncheckedSendableBox(value: focusedElement),
                     focusedAttrs: focusedAttrs,
-                    candidateElement: SendableAXBox(element: candidateElement),
+                    candidateElement: UncheckedSendableBox(value: candidateElement),
                     hitRole: hitRole,
                     focusedRole: focusedRole,
                     focusedEditable: focusedEditable,
@@ -783,9 +756,9 @@ public final class InputFocusMonitor {
         )
 
         if action == .triggerSwitch {
-            activeInputElement = probe.candidateElement.element
+            activeInputElement = probe.candidateElement.value
             Self.logger.info("Click triggered switch: app=\(bundleID, privacy: .public) role=\(probe.roleLabel, privacy: .public) hit=\(probe.hitRole ?? "nil", privacy: .public) focused=\(probe.focusedRole ?? "nil", privacy: .public) focusedEd=\(probe.focusedEditable) iBeam=\(isIBeam)")
-            onInputFocused?(bundleID, targetPID, probe.candidateElement.element, probe.roleLabel)
+            onInputFocused?(bundleID, targetPID, probe.candidateElement.value, probe.roleLabel)
         } else {
             if !probe.focusedEditable && !probe.usedIBeamFallback {
                 activeInputElement = nil
@@ -811,8 +784,8 @@ public final class InputFocusMonitor {
         let targetPID = frontApp.processIdentifier
         let appName = frontApp.localizedName ?? bundleID
         let isBrowser = SupportedBrowser.match(bundleIdentifier: bundleID) != nil
-        let existingAppBox = SendableAXBox(element: (targetPID == activePID) ? axAppElement : nil)
-        let activeInputBox = SendableAXBox(element: activeInputElement)
+        let existingAppBox = UncheckedSendableBox(value: (targetPID == activePID) ? axAppElement : nil)
+        let activeInputBox = UncheckedSendableBox(value: activeInputElement)
         let clickPoint = latestClickQuartzPoint
         let clickTime = latestClickTime
         let clickID = latestClickID
@@ -824,13 +797,15 @@ public final class InputFocusMonitor {
             let probe: FocusChangeProbeResult = await withCheckedContinuation { continuation in
                 self.axQueue.async {
                     let deadline = CFAbsoluteTimeGetCurrent() + 0.12
-                    let appElement = existingAppBox.element ?? Self.makeConfiguredAppElement(pid: targetPID, bundleID: bundleID)
+                    let appElement = existingAppBox.value ?? Self.makeConfiguredAppElement(pid: targetPID, bundleID: bundleID)
                     AXUIElementSetMessagingTimeout(appElement, 0.10)
 
                     let focusedElement = Self.copyFocusedElement(from: appElement, pid: targetPID, systemTimeout: 0.10)
-                    let focusedAttrs = (focusedElement != nil && CFAbsoluteTimeGetCurrent() < deadline)
-                        ? focusedElement.map { Self.extractAttributes(from: $0) }
-                        : nil
+                    let focusedAttrs: AXElementAttributes? = if let focusedElement, CFAbsoluteTimeGetCurrent() < deadline {
+                        Self.extractAttributes(from: focusedElement)
+                    } else {
+                        nil
+                    }
                     let focusedRole = focusedAttrs?.role
                     let isEditable = focusedAttrs.map { InputElementClassifier.isEditableInput($0) } ?? false
 
@@ -851,15 +826,16 @@ public final class InputFocusMonitor {
                         if let focusedElement, let frame = Self.elementFrame(focusedElement) {
                             clickLandedInElement = frame.contains(pt)
                         } else if CFAbsoluteTimeGetCurrent() < deadline,
-                                  let hitEditable = Self.editableElementAt(point: pt, in: appElement, deadline: deadline),
+                                  let hit = Self.rawElementAt(point: pt, in: appElement),
+                                  let hitEditable = Self.findEditableAncestor(from: hit, deadline: deadline),
                                   Self.sameElement(hitEditable, focusedElement) {
                             clickLandedInElement = true
                         }
                     }
 
-                    let isSame = Self.sameElement(focusedElement, activeInputBox.element)
+                    let isSame = Self.sameElement(focusedElement, activeInputBox.value)
                     continuation.resume(returning: FocusChangeProbeResult(
-                        focusedElement: SendableAXBox(element: focusedElement),
+                        focusedElement: UncheckedSendableBox(value: focusedElement),
                         focusedAttrs: focusedAttrs,
                         focusedRole: focusedRole,
                         isEditable: isEditable,
@@ -884,9 +860,9 @@ public final class InputFocusMonitor {
 
             let roleLabel = probe.focusedRole ?? "nil"
             if action == .triggerSwitch {
-                self.activeInputElement = probe.focusedElement.element
+                self.activeInputElement = probe.focusedElement.value
                 Self.logger.info("AX focus triggered switch: app=\(bundleID, privacy: .public) role=\(roleLabel, privacy: .public)")
-                self.onInputFocused?(bundleID, targetPID, probe.focusedElement.element, roleLabel)
+                self.onInputFocused?(bundleID, targetPID, probe.focusedElement.value, roleLabel)
             } else {
                 if !probe.isEditable {
                     self.activeInputElement = nil
@@ -905,35 +881,21 @@ public final class InputFocusMonitor {
         guard let currentTIFF = NSCursor.currentSystem?.image.tiffRepresentation else {
             return false
         }
-        if let standard = standardIBeamTIFF, currentTIFF == standard {
-            return true
-        }
-        if let vertical = verticalIBeamTIFF, currentTIFF == vertical {
-            return true
-        }
-        return false
+        return currentTIFF == standardIBeamTIFF || currentTIFF == verticalIBeamTIFF
     }
 
     // MARK: - AX Helpers (nonisolated for background queue execution)
 
+    nonisolated private static func enableAccessibilityTree(on appElement: AXUIElement, bundleID: String, timeout: Float) {
+        // Enable DOM accessibility tree in Electron apps; Chrome/Chromium & select WebView apps require AXEnhancedUserInterface
+        let enableEnhanced = SupportedBrowser.match(bundleIdentifier: bundleID)?.scriptKind == .chromium
+            || enhancedUIBundleIDs.contains(bundleID)
+        AXElementHelper.enableAccessibilityTree(on: appElement, timeout: timeout, enableEnhanced: enableEnhanced)
+    }
+
     nonisolated private static func makeConfiguredAppElement(pid: pid_t, bundleID: String) -> AXUIElement {
         let appElement = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.10)
-        // Enable DOM accessibility tree in Electron apps
-        _ = AXUIElementSetAttributeValue(
-            appElement,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue
-        )
-        // Chrome / Chromium browsers & select WebView apps require AXEnhancedUserInterface
-        if SupportedBrowser.match(bundleIdentifier: bundleID)?.scriptKind == .chromium
-            || enhancedUIBundleIDs.contains(bundleID) {
-            _ = AXUIElementSetAttributeValue(
-                appElement,
-                "AXEnhancedUserInterface" as CFString,
-                kCFBooleanTrue
-            )
-        }
+        enableAccessibilityTree(on: appElement, bundleID: bundleID, timeout: 0.10)
         return appElement
     }
 
@@ -974,11 +936,6 @@ public final class InputFocusMonitor {
         AXUIElementSetMessagingTimeout(systemWide, 0.10)
         _ = AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit)
         return hit
-    }
-
-    nonisolated private static func editableElementAt(point: CGPoint, in appElement: AXUIElement, deadline: CFAbsoluteTime) -> AXUIElement? {
-        guard let hit = rawElementAt(point: point, in: appElement) else { return nil }
-        return findEditableAncestor(from: hit, deadline: deadline)
     }
 
     nonisolated private static func findEditableAncestor(from startElement: AXUIElement, deadline: CFAbsoluteTime = .infinity) -> AXUIElement? {
@@ -1025,51 +982,27 @@ public final class InputFocusMonitor {
 
     nonisolated public static func extractAttributes(from element: AXUIElement) -> AXElementAttributes {
         AXUIElementSetMessagingTimeout(element, 0.10)
-        let role = stringAttribute(element, key: kAXRoleAttribute as String)
-        let subrole = stringAttribute(element, key: kAXSubroleAttribute as String)
-        let roleDescription = stringAttribute(element, key: kAXRoleDescriptionAttribute as String)
-        let isEnabled = boolAttribute(element, key: kAXEnabledAttribute as String)
-        let isEditable = boolAttribute(element, key: "AXEditable")
-
-        var valueSettable = DarwinBoolean(false)
-        let hasValueSettable = AXUIElementIsAttributeSettable(
-            element,
-            kAXValueAttribute as CFString,
-            &valueSettable
-        ) == .success && valueSettable.boolValue
-
-        var selectedTextSettable = DarwinBoolean(false)
-        let hasSelectedTextSettable = AXUIElementIsAttributeSettable(
-            element,
-            kAXSelectedTextAttribute as CFString,
-            &selectedTextSettable
-        ) == .success && selectedTextSettable.boolValue
-
-        var insertionPointValue: CFTypeRef?
-        let hasInsertionPoint = AXUIElementCopyAttributeValue(
-            element,
-            kAXInsertionPointLineNumberAttribute as CFString,
-            &insertionPointValue
-        ) == .success && insertionPointValue != nil
-
-        var selectedRangeValue: CFTypeRef?
-        let hasSelectedRange = AXUIElementCopyAttributeValue(
-            element,
-            kAXSelectedTextRangeAttribute as CFString,
-            &selectedRangeValue
-        ) == .success && selectedRangeValue != nil
-
         return AXElementAttributes(
-            role: role,
-            subrole: subrole,
-            roleDescription: roleDescription,
-            isEnabled: isEnabled,
-            isEditable: isEditable,
-            isValueSettable: hasValueSettable,
-            isSelectedTextSettable: hasSelectedTextSettable,
-            hasInsertionPointLineNumber: hasInsertionPoint,
-            hasSelectedTextRange: hasSelectedRange
+            role: stringAttribute(element, key: kAXRoleAttribute as String),
+            subrole: stringAttribute(element, key: kAXSubroleAttribute as String),
+            roleDescription: stringAttribute(element, key: kAXRoleDescriptionAttribute as String),
+            isEnabled: boolAttribute(element, key: kAXEnabledAttribute as String),
+            isEditable: boolAttribute(element, key: "AXEditable"),
+            isValueSettable: isAttributeSettable(element, key: kAXValueAttribute as String),
+            isSelectedTextSettable: isAttributeSettable(element, key: kAXSelectedTextAttribute as String),
+            hasInsertionPointLineNumber: hasAttribute(element, key: kAXInsertionPointLineNumberAttribute as String),
+            hasSelectedTextRange: hasAttribute(element, key: kAXSelectedTextRangeAttribute as String)
         )
+    }
+
+    nonisolated private static func isAttributeSettable(_ element: AXUIElement, key: String) -> Bool {
+        var settable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, key as CFString, &settable) == .success && settable.boolValue
+    }
+
+    nonisolated private static func hasAttribute(_ element: AXUIElement, key: String) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success && value != nil
     }
 
     nonisolated public static func elementFrame(_ element: AXUIElement) -> CGRect? {
@@ -1114,10 +1047,9 @@ public final class InputFocusMonitor {
             if CFAbsoluteTimeGetCurrent() >= deadline { break }
             guard let el = current else { break }
             AXUIElementSetMessagingTimeout(el, 0.10)
-            if let urlString = urlAttribute(el, key: "AXURL") {
-                if let normalized = BrowserURLNormalizer.normalizeCandidateURL(urlString) {
-                    return normalized
-                }
+            if let urlString = urlAttribute(el, key: "AXURL"),
+               let normalized = BrowserURLNormalizer.normalizeCandidateURL(urlString) {
+                return normalized
             }
             if stringAttribute(el, key: kAXRoleAttribute as String) == "AXWebArea" {
                 if let docURL = urlAttribute(el, key: kAXDocumentAttribute as String),
@@ -1142,15 +1074,7 @@ public final class InputFocusMonitor {
     }
 
     nonisolated public static func stringAttribute(_ element: AXUIElement, key: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success,
-              let value else {
-            return nil
-        }
-        if let str = value as? String {
-            return str
-        }
-        return nil
+        AXElementHelper.stringAttribute(element, key: key)
     }
 
     nonisolated public static func urlAttribute(_ element: AXUIElement, key: String) -> String? {

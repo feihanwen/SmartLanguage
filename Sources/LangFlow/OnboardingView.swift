@@ -32,13 +32,7 @@ private struct DisplayedPresetApp: Identifiable {
     var id: String { bundleID }
 
     var icon: NSImage {
-        if let appPath, FileManager.default.fileExists(atPath: appPath) {
-            return NSWorkspace.shared.icon(forFile: appPath)
-        }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        return NSWorkspace.shared.icon(for: .application)
+        AppIconResolver.icon(path: appPath, bundleID: bundleID)
     }
 }
 
@@ -371,16 +365,20 @@ public struct OnboardingView: View {
 
     // MARK: - Step 2: Preset Apps & Websites
 
+    private func stepHeader(titleKey: String, descKey: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(L10n.tr(titleKey))
+                .font(.system(size: 16, weight: .semibold))
+            Text(L10n.tr(descKey))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var presetsStepView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.tr("onboarding.presets_title"))
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(L10n.tr("onboarding.presets_desc"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
+                stepHeader(titleKey: "onboarding.presets_title", descKey: "onboarding.presets_desc")
 
                 // Apps section
                 VStack(alignment: .leading, spacing: 7) {
@@ -390,28 +388,14 @@ public struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
 
-                        Menu {
-                            let apps = coordinator.runningRegularApps()
-                            if apps.isEmpty {
-                                Text(L10n.tr("apps.no_running_apps"))
-                            } else {
-                                ForEach(apps, id: \.bundleIdentifier) { app in
-                                    Button(app.name) {
-                                        let sourceID = defaultSourceID(prefersASCII: true)
-                                        coordinator.setAppRule(
-                                            bundleID: app.bundleIdentifier,
-                                            appName: app.name,
-                                            appPath: app.path,
-                                            strategy: .fixed(inputSourceID: sourceID)
-                                        )
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label(L10n.tr("apps.running_apps"), systemImage: "plus.circle")
+                        RunningAppsMenu(apps: coordinator.runningRegularApps()) { app in
+                            coordinator.setAppRule(
+                                bundleID: app.bundleIdentifier,
+                                appName: app.name,
+                                appPath: app.path,
+                                strategy: .fixed(inputSourceID: defaultSourceID(prefersASCII: true))
+                            )
                         }
-                        .controlSize(.small)
-                        .fixedSize()
 
                         Button {
                             chooseAppFromPanel()
@@ -430,69 +414,52 @@ public struct OnboardingView: View {
                                 .padding(14)
                         } else {
                             VStack(spacing: 0) {
-                                ForEach(Array(apps.enumerated()), id: \.element.id) { index, candidate in
+                                let lastID = apps.last?.id
+                                ForEach(apps) { candidate in
                                     let existingRule = coordinator.appRule(for: candidate.bundleID)
                                     let isEnabled = existingRule?.isEnabled == true
-                                    HStack(spacing: 10) {
-                                        Toggle(
-                                            "",
-                                            isOn: Binding(
-                                                get: { isEnabled },
-                                                set: { checked in
-                                                    if checked {
-                                                        let sourceID = defaultSourceID(prefersASCII: candidate.prefersASCII)
-                                                        coordinator.setAppRule(
-                                                            bundleID: candidate.bundleID,
-                                                            appName: candidate.displayName,
-                                                            appPath: candidate.appPath,
-                                                            strategy: .fixed(inputSourceID: sourceID)
-                                                        )
-                                                    } else {
-                                                        coordinator.removeAppRule(bundleID: candidate.bundleID)
-                                                    }
-                                                }
-                                            )
-                                        )
-                                        .labelsHidden()
-                                        .toggleStyle(.checkbox)
-
-                                        Image(nsImage: candidate.icon)
-                                            .resizable()
-                                            .frame(width: 22, height: 22)
-
-                                        Text(candidate.displayName)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .lineLimit(1)
-
-                                        Spacer()
-
+                                    let selectedID: String? = {
                                         if case .fixed(let currentID) = existingRule?.strategy, isEnabled {
-                                            sourcePicker(selectedID: currentID) { newID in
+                                            return currentID
+                                        }
+                                        return nil
+                                    }()
+                                    PresetRuleRow(
+                                        isEnabled: isEnabled,
+                                        selectedSourceID: selectedID,
+                                        availableSources: inputSourceManager.availableInputSources,
+                                        isCustomRule: candidate.isCustomRule,
+                                        onToggle: { checked in
+                                            if checked {
                                                 coordinator.setAppRule(
                                                     bundleID: candidate.bundleID,
                                                     appName: candidate.displayName,
                                                     appPath: candidate.appPath,
-                                                    strategy: .fixed(inputSourceID: newID)
+                                                    strategy: .fixed(inputSourceID: defaultSourceID(prefersASCII: candidate.prefersASCII))
                                                 )
-                                            }
-                                        }
-
-                                        if candidate.isCustomRule {
-                                            Button {
+                                            } else {
                                                 coordinator.removeAppRule(bundleID: candidate.bundleID)
-                                            } label: {
-                                                Image(systemName: "xmark.circle.fill")
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(.secondary.opacity(0.65))
                                             }
-                                            .buttonStyle(.plain)
-                                            .help(L10n.tr("apps.delete"))
-                                        }
+                                        },
+                                        onSelectSource: { newID in
+                                            coordinator.setAppRule(
+                                                bundleID: candidate.bundleID,
+                                                appName: candidate.displayName,
+                                                appPath: candidate.appPath,
+                                                strategy: .fixed(inputSourceID: newID)
+                                            )
+                                        },
+                                        onDelete: { coordinator.removeAppRule(bundleID: candidate.bundleID) }
+                                    ) {
+                                        Image(nsImage: candidate.icon)
+                                            .resizable()
+                                            .frame(width: 22, height: 22)
+                                        Text(candidate.displayName)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .lineLimit(1)
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
 
-                                    if index < apps.count - 1 {
+                                    if candidate.id != lastID {
                                         InsetDivider(leading: 40)
                                     }
                                 }
@@ -509,53 +476,38 @@ public struct OnboardingView: View {
 
                     SettingsCard(padding: 0) {
                         VStack(spacing: 0) {
-                            let sites = displayedSites
-                            ForEach(Array(sites.enumerated()), id: \.element.id) { index, site in
+                            ForEach(displayedSites) { site in
                                 let existingRule = coordinator.urlRule(forDomain: site.domain)
                                 let isEnabled = existingRule?.isEnabled == true
-                                HStack(spacing: 10) {
-                                    Toggle(
-                                        "",
-                                        isOn: Binding(
-                                            get: { isEnabled },
-                                            set: { checked in
-                                                if checked {
-                                                    let sourceID = defaultSourceID(prefersASCII: site.prefersASCII)
-                                                    coordinator.setSiteRule(domain: site.domain, strategy: .fixed(inputSourceID: sourceID))
-                                                } else {
-                                                    coordinator.clearSiteRule(domain: site.domain)
-                                                }
-                                            }
-                                        )
-                                    )
-                                    .labelsHidden()
-                                    .toggleStyle(.checkbox)
-
+                                let selectedID: String? = {
+                                    if case .fixed(let currentID) = existingRule?.strategy, isEnabled {
+                                        return currentID
+                                    }
+                                    return nil
+                                }()
+                                PresetRuleRow(
+                                    isEnabled: isEnabled,
+                                    selectedSourceID: selectedID,
+                                    availableSources: inputSourceManager.availableInputSources,
+                                    isCustomRule: site.isCustomRule,
+                                    onToggle: { checked in
+                                        if checked {
+                                            coordinator.setSiteRule(
+                                                domain: site.domain,
+                                                strategy: .fixed(inputSourceID: defaultSourceID(prefersASCII: site.prefersASCII))
+                                            )
+                                        } else {
+                                            coordinator.clearSiteRule(domain: site.domain)
+                                        }
+                                    },
+                                    onSelectSource: { newID in
+                                        coordinator.setSiteRule(domain: site.domain, strategy: .fixed(inputSourceID: newID))
+                                    },
+                                    onDelete: { coordinator.clearSiteRule(domain: site.domain) }
+                                ) {
                                     Text(site.domain)
                                         .font(.system(size: 12.5, weight: .medium))
-
-                                    Spacer()
-
-                                    if case .fixed(let currentID) = existingRule?.strategy, isEnabled {
-                                        sourcePicker(selectedID: currentID) { newID in
-                                            coordinator.setSiteRule(domain: site.domain, strategy: .fixed(inputSourceID: newID))
-                                        }
-                                    }
-
-                                    if site.isCustomRule {
-                                        Button {
-                                            coordinator.clearSiteRule(domain: site.domain)
-                                        } label: {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .font(.system(size: 13))
-                                                .foregroundStyle(.secondary.opacity(0.65))
-                                        }
-                                        .buttonStyle(.plain)
-                                        .help(L10n.tr("apps.delete"))
-                                    }
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
 
                                 InsetDivider(leading: 36)
                             }
@@ -589,13 +541,7 @@ public struct OnboardingView: View {
         let notch = coordinator.config.notchHUD
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.tr("onboarding.notch_title"))
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(L10n.tr("onboarding.notch_desc"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
+                stepHeader(titleKey: "onboarding.notch_title", descKey: "onboarding.notch_desc")
 
                 NotchLivePreviewCard(
                     settings: notch,
@@ -623,24 +569,11 @@ public struct OnboardingView: View {
                         if notch.isEnabled {
                             InsetDivider()
 
-                            VStack(alignment: .leading, spacing: 9) {
-                                Text(L10n.tr("general.notch_style_label"))
-                                    .font(.system(size: 13))
-                                HStack(spacing: 8) {
-                                    ForEach(NotchHUDStyle.allCases, id: \.self) { style in
-                                        NotchStyleOptionChip(
-                                            style: style,
-                                            isSelected: notch.style == style
-                                        ) {
-                                            var copy = notch
-                                            copy.style = style
-                                            coordinator.updateNotchHUDSettings(copy, preview: true)
-                                        }
-                                    }
-                                }
+                            NotchStyleSelectorRow(selectedStyle: notch.style) { style in
+                                var copy = notch
+                                copy.style = style
+                                coordinator.updateNotchHUDSettings(copy, preview: true)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
                         }
                     }
                 }
@@ -655,13 +588,7 @@ public struct OnboardingView: View {
     private var generalStepView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.tr("onboarding.general_title"))
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(L10n.tr("onboarding.general_desc"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
+                stepHeader(titleKey: "onboarding.general_title", descKey: "onboarding.general_desc")
 
                 SettingsCard(padding: 0) {
                     VStack(spacing: 0) {
@@ -681,11 +608,11 @@ public struct OnboardingView: View {
 
                         SettingsControlRow(
                             title: L10n.tr("general.browser_new_tab_label"),
-                            subtitle: onboardingNewTabSubtitle
+                            subtitle: BrowserNewTabPickerKind.localizedDescription(for: coordinator.config.browserNewTabStrategy)
                         ) {
                             Picker("", selection: newTabModeBinding) {
-                                Text(L10n.tr("general.browser_new_tab_ignore")).tag(NewTabMode.ignore)
-                                Text(L10n.tr("general.browser_new_tab_fixed")).tag(NewTabMode.fixed)
+                                Text(L10n.tr("general.browser_new_tab_ignore")).tag(BrowserNewTabPickerKind.ignore)
+                                Text(L10n.tr("general.browser_new_tab_fixed")).tag(BrowserNewTabPickerKind.fixed)
                             }
                             .labelsHidden()
                             .frame(width: 170)
@@ -694,9 +621,14 @@ public struct OnboardingView: View {
                         if case .fixed(let id) = coordinator.config.browserNewTabStrategy {
                             InsetDivider()
                             SettingsControlRow(title: L10n.tr("general.browser_new_tab_source")) {
-                                sourcePicker(selectedID: id, width: 170) { newID in
+                                InputSourcePicker(
+                                    selectedID: id,
+                                    availableSources: inputSourceManager.availableInputSources
+                                ) { newID in
                                     coordinator.updateBrowserNewTabStrategy(.fixed(inputSourceID: newID))
                                 }
+                                .controlSize(.small)
+                                .frame(width: 170)
                             }
                         }
 
@@ -731,23 +663,6 @@ public struct OnboardingView: View {
 
     // MARK: - Helpers
 
-    private func sourcePicker(selectedID: String, width: CGFloat = 155, onSelect: @escaping (String) -> Void) -> some View {
-        Picker(
-            "",
-            selection: Binding(get: { selectedID }, set: { onSelect($0) })
-        ) {
-            ForEach(inputSourceManager.availableInputSources) { source in
-                Text("[\(source.shortBadge)] \(source.localizedName)").tag(source.id)
-            }
-            if !inputSourceManager.availableInputSources.contains(where: { $0.id == selectedID }) {
-                Text(L10n.tr("apps.missing_source", selectedID)).tag(selectedID)
-            }
-        }
-        .labelsHidden()
-        .controlSize(.small)
-        .frame(width: width)
-    }
-
     private func defaultSourceID(prefersASCII: Bool) -> String {
         let sources = inputSourceManager.availableInputSources
         if prefersASCII {
@@ -765,7 +680,7 @@ public struct OnboardingView: View {
                 return ime.id
             }
         }
-        return inputSourceManager.currentInputSource?.id ?? sources.first?.id ?? "com.apple.keylayout.ABC"
+        return inputSourceManager.defaultInputSourceID
     }
 
     private static func discoverInstalledPresetApps() -> [DisplayedPresetApp] {
@@ -792,27 +707,15 @@ public struct OnboardingView: View {
     }
 
     private func chooseAppFromPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        let panel = AppPickerPanelHelper.makePanel()
 
         let handleURL: (URL) -> Void = { url in
-            guard let bundle = Bundle(url: url),
-                  let bundleID = bundle.bundleIdentifier else {
-                return
-            }
-            let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-            let sourceID = defaultSourceID(prefersASCII: true)
+            guard let picked = AppPickerPanelHelper.extractApp(from: url) else { return }
             coordinator.setAppRule(
-                bundleID: bundleID,
-                appName: name,
-                appPath: url.path,
-                strategy: .fixed(inputSourceID: sourceID)
+                bundleID: picked.bundleID,
+                appName: picked.name,
+                appPath: picked.path,
+                strategy: .fixed(inputSourceID: defaultSourceID(prefersASCII: true))
             )
         }
 
@@ -830,11 +733,7 @@ public struct OnboardingView: View {
         let trimmed = customSiteDomain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let cleaned = URLRuleMatcher.extractHost(from: trimmed) ?? trimmed.lowercased()
-        guard !cleaned.isEmpty else { return }
-        let sourceID = inputSourceManager.currentInputSource?.id
-            ?? inputSourceManager.availableInputSources.first?.id
-            ?? "com.apple.keylayout.ABC"
-        coordinator.setSiteRule(domain: cleaned, strategy: .fixed(inputSourceID: sourceID))
+        coordinator.setSiteRule(domain: cleaned, strategy: .fixed(inputSourceID: inputSourceManager.defaultInputSourceID))
         customSiteDomain = ""
     }
 
@@ -867,19 +766,9 @@ public struct OnboardingView: View {
         return L10n.tr("fallback.remember_last_desc")
     }
 
-    private enum NewTabMode: Hashable {
-        case ignore
-        case fixed
-    }
-
-    private var newTabModeBinding: Binding<NewTabMode> {
+    private var newTabModeBinding: Binding<BrowserNewTabPickerKind> {
         Binding(
-            get: {
-                if case .fixed = coordinator.config.browserNewTabStrategy {
-                    return .fixed
-                }
-                return .ignore
-            },
+            get: { BrowserNewTabPickerKind.from(coordinator.config.browserNewTabStrategy) },
             set: { mode in
                 switch mode {
                 case .ignore:
@@ -891,11 +780,49 @@ public struct OnboardingView: View {
             }
         )
     }
+}
 
-    private var onboardingNewTabSubtitle: String {
-        if case .fixed = coordinator.config.browserNewTabStrategy {
-            return L10n.tr("general.browser_new_tab_fixed_desc")
+private struct PresetRuleRow<Leading: View>: View {
+    let isEnabled: Bool
+    let selectedSourceID: String?
+    let availableSources: [InputSourceDescriptor]
+    let isCustomRule: Bool
+    let onToggle: (Bool) -> Void
+    let onSelectSource: (String) -> Void
+    let onDelete: () -> Void
+    @ViewBuilder let leading: () -> Leading
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(get: { isEnabled }, set: { onToggle($0) }))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+
+            leading()
+
+            Spacer()
+
+            if let selectedSourceID {
+                InputSourcePicker(
+                    selectedID: selectedSourceID,
+                    availableSources: availableSources,
+                    onSelect: onSelectSource
+                )
+                .controlSize(.small)
+                .frame(width: 155)
+            }
+
+            if isCustomRule {
+                Button(action: onDelete) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("apps.delete"))
+            }
         }
-        return L10n.tr("general.browser_new_tab_ignore_desc")
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
     }
 }

@@ -34,30 +34,22 @@ public struct ExtractedDocumentSample: Sendable {
 }
 
 private final class CompiledDocumentScriptRunner: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.langflow.doc-applescript", qos: .utility)
-    private var compiledScripts: [String: NSAppleScript] = [:]
-
-    func hasAutomationPermissionSilently(bundleID: String) -> Bool {
-        var target = AEAddressDesc()
-        let statusCreate = bundleID.withCString { cStr -> OSErr in
-            AECreateDesc(typeApplicationBundleID, cStr, strlen(cStr), &target)
-        }
-        guard statusCreate == noErr else { return false }
-        defer { AEDisposeDesc(&target) }
-        let status = AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, false)
-        return status == noErr
-    }
+    private let runner = AppleScriptRunner(
+        queueLabel: "com.langflow.doc-applescript",
+        qos: .utility,
+        errorDomain: "LangFlow.DocumentScript"
+    )
 
     func fetchWordSample() async -> Result<String, Error> {
-        await runCachedScript(key: "word-sample-range", source: Self.wordSampleRangeScript)
+        await runner.runCachedString(key: "word-sample-range", source: Self.wordSampleRangeScript)
     }
 
     func fetchWordParagraphsFallback() async -> Result<String, Error> {
-        await runCachedScript(key: "word-sample-paragraphs", source: Self.wordSampleParagraphsScript)
+        await runner.runCachedString(key: "word-sample-paragraphs", source: Self.wordSampleParagraphsScript)
     }
 
     func fetchPowerPointSample() async -> Result<String, Error> {
-        await runCachedScript(key: "ppt-sample", source: Self.powerPointSampleScript)
+        await runner.runCachedString(key: "ppt-sample", source: Self.powerPointSampleScript)
     }
 
     func executeBrowserJavaScript(_ js: String, browser: SupportedBrowser) async -> Result<String, Error> {
@@ -83,66 +75,7 @@ private final class CompiledDocumentScriptRunner: @unchecked Sendable {
             return ""
             """
         }
-        return await runUncachedScript(source: source)
-    }
-
-    private func runCachedScript(key: String, source: String) async -> Result<String, Error> {
-        await withCheckedContinuation { continuation in
-            queue.async { [weak self] in
-                guard let self else {
-                    continuation.resume(returning: .failure(Self.makeError(code: -2, message: "Runner released")))
-                    return
-                }
-                let script: NSAppleScript
-                if let cached = self.compiledScripts[key] {
-                    script = cached
-                } else {
-                    guard let created = NSAppleScript(source: source) else {
-                        continuation.resume(returning: .failure(Self.makeError(code: -1, message: "Failed to create script")))
-                        return
-                    }
-                    var compileError: NSDictionary?
-                    guard created.compileAndReturnError(&compileError) else {
-                        let msg = (compileError?[NSAppleScript.errorMessage] as? String) ?? "Compile error"
-                        let code = (compileError?[NSAppleScript.errorNumber] as? Int) ?? -1
-                        continuation.resume(returning: .failure(Self.makeError(code: code, message: msg)))
-                        return
-                    }
-                    self.compiledScripts[key] = created
-                    script = created
-                }
-
-                var execError: NSDictionary?
-                let output = script.executeAndReturnError(&execError)
-                if let execError {
-                    let msg = (execError[NSAppleScript.errorMessage] as? String) ?? "Execution error"
-                    let code = (execError[NSAppleScript.errorNumber] as? Int) ?? -1
-                    continuation.resume(returning: .failure(Self.makeError(code: code, message: msg)))
-                    return
-                }
-                continuation.resume(returning: .success(output.stringValue ?? ""))
-            }
-        }
-    }
-
-    private func runUncachedScript(source: String) async -> Result<String, Error> {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                guard let script = NSAppleScript(source: source) else {
-                    continuation.resume(returning: .failure(Self.makeError(code: -1, message: "Failed to create script")))
-                    return
-                }
-                var execError: NSDictionary?
-                let output = script.executeAndReturnError(&execError)
-                if let execError {
-                    let msg = (execError[NSAppleScript.errorMessage] as? String) ?? "Execution error"
-                    let code = (execError[NSAppleScript.errorNumber] as? Int) ?? -1
-                    continuation.resume(returning: .failure(Self.makeError(code: code, message: msg)))
-                    return
-                }
-                continuation.resume(returning: .success(output.stringValue ?? ""))
-            }
-        }
+        return await runner.runUncachedString(source: source)
     }
 
     private static func escapeForAppleScriptString(_ raw: String) -> String {
@@ -158,10 +91,6 @@ private final class CompiledDocumentScriptRunner: @unchecked Sendable {
             }
         }
         return escaped
-    }
-
-    private static func makeError(code: Int, message: String) -> NSError {
-        NSError(domain: "LangFlow.DocumentScript", code: code, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     private static let wordSampleRangeScript = """
@@ -260,7 +189,7 @@ public final class DocumentContentExtractor {
     public init() {}
 
     public func hasAutomationPermissionSilently(bundleID: String) -> Bool {
-        scriptRunner.hasAutomationPermissionSilently(bundleID: bundleID)
+        AutomationPermissionChecker.isAuthorizedSilently(bundleID: bundleID)
     }
 
     public func extractSample(
@@ -274,25 +203,35 @@ public final class DocumentContentExtractor {
         case .microsoftPowerPoint:
             return await extractPowerPointSample(fallbackTitle: identity.displayName)
         case .googleDocs:
-            if let browser {
-                return await extractGoogleDocsSample(
-                    docID: identity.rawDocumentID,
-                    fallbackTitle: identity.displayName,
-                    browser: browser,
-                    pid: pid
-                )
+            guard let browser else {
+                return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
             }
-            return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
+            return await extractGoogleWebDocumentSample(
+                docID: identity.rawDocumentID,
+                fallbackTitle: identity.displayName,
+                browser: browser,
+                pid: pid,
+                step1JS: Self.googleDocsStep1JS,
+                readyMinChars: 20,
+                syncMinChars: 100,
+                pollDelaysMs: [260, 350],
+                logJSBlocked: true
+            )
         case .googleSlides:
-            if let browser {
-                return await extractGoogleSlidesSample(
-                    docID: identity.rawDocumentID,
-                    fallbackTitle: identity.displayName,
-                    browser: browser,
-                    pid: pid
-                )
+            guard let browser else {
+                return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
             }
-            return await extractBrowserAXFallback(pid: pid, fallbackTitle: identity.displayName)
+            return await extractGoogleWebDocumentSample(
+                docID: identity.rawDocumentID,
+                fallbackTitle: identity.displayName,
+                browser: browser,
+                pid: pid,
+                step1JS: Self.googleSlidesStep1JS,
+                readyMinChars: 40,
+                syncMinChars: 40,
+                pollDelaysMs: [260],
+                logJSBlocked: false
+            )
         case .googleSheets:
             return ExtractedDocumentSample(text: "", isTitleOnly: true, source: .browserAXFallback)
         }
@@ -304,100 +243,77 @@ public final class DocumentContentExtractor {
         if case .success(let text) = await scriptRunner.fetchWordSample() {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                return ExtractedDocumentSample(
-                    text: trimmed,
-                    isTitleOnly: false,
-                    source: .wordAppleScript
-                )
+                return ExtractedDocumentSample(text: trimmed, isTitleOnly: false, source: .wordAppleScript)
             }
         }
         if case .success(let fallback) = await scriptRunner.fetchWordParagraphsFallback() {
             let trimmed = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                return ExtractedDocumentSample(
-                    text: trimmed,
-                    isTitleOnly: false,
-                    source: .wordAppleScript
-                )
+                return ExtractedDocumentSample(text: trimmed, isTitleOnly: false, source: .wordAppleScript)
             }
         }
         // Only fall back to filename/title if we have a real name (avoid "Document1" falsely triggering EN)
-        if Self.isMeaningfulTitle(fallbackTitle) {
-            return ExtractedDocumentSample(text: fallbackTitle, isTitleOnly: true, source: .wordAppleScript)
-        }
-        return ExtractedDocumentSample(text: "", isTitleOnly: false, source: .wordAppleScript)
+        return Self.makeOfficeFallbackSample(title: fallbackTitle, source: .wordAppleScript)
     }
 
     private func extractPowerPointSample(fallbackTitle: String) async -> ExtractedDocumentSample {
         if case .success(let text) = await scriptRunner.fetchPowerPointSample() {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                return ExtractedDocumentSample(
-                    text: trimmed,
-                    isTitleOnly: false,
-                    source: .powerPointAppleScript
-                )
+                return ExtractedDocumentSample(text: trimmed, isTitleOnly: false, source: .powerPointAppleScript)
             }
         }
-        if Self.isMeaningfulTitle(fallbackTitle) {
-            return ExtractedDocumentSample(text: fallbackTitle, isTitleOnly: true, source: .powerPointAppleScript)
+        return Self.makeOfficeFallbackSample(title: fallbackTitle, source: .powerPointAppleScript)
+    }
+
+    private static func makeOfficeFallbackSample(title: String, source: ExtractionSource) -> ExtractedDocumentSample {
+        if isMeaningfulTitle(title) {
+            return ExtractedDocumentSample(text: title, isTitleOnly: true, source: source)
         }
-        return ExtractedDocumentSample(text: "", isTitleOnly: false, source: .powerPointAppleScript)
+        return ExtractedDocumentSample(text: "", isTitleOnly: false, source: source)
     }
 
     // MARK: - Google Docs & Slides (Layered: JS -> AX Fallback)
 
-    private func extractGoogleDocsSample(
+    private func extractGoogleWebDocumentSample(
         docID: String?,
         fallbackTitle: String,
         browser: SupportedBrowser,
-        pid: pid_t
+        pid: pid_t,
+        step1JS: (String) -> String,
+        readyMinChars: Int,
+        syncMinChars: Int,
+        pollDelaysMs: [Int],
+        logJSBlocked: Bool
     ) async -> ExtractedDocumentSample {
         guard let docID, !docID.isEmpty else {
             return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
         }
 
-        let step1JS = Self.googleDocsStep1JS(docID: docID)
-        switch await scriptRunner.executeBrowserJavaScript(step1JS, browser: browser) {
+        switch await scriptRunner.executeBrowserJavaScript(step1JS(docID), browser: browser) {
         case .success(let raw):
             if let parsed = Self.parseJSResult(raw) {
-                if parsed.ready && parsed.text.count >= 20 {
+                if (parsed.ready && parsed.text.count >= readyMinChars) || parsed.text.count >= syncMinChars {
                     return ExtractedDocumentSample(
                         text: parsed.text,
                         isTitleOnly: false,
                         source: .browserJavaScript
                     )
                 }
-                if parsed.text.count >= 100 {
-                    return ExtractedDocumentSample(
-                        text: parsed.text,
-                        isTitleOnly: false,
-                        source: .browserJavaScript
-                    )
-                }
-                // Wait briefly for the same-origin export?format=txt fetch to populate window.__lfDocSample
+                // Wait briefly for the same-origin export fetch to populate window.__lfDocSample
                 if parsed.fetchStarted {
-                    try? await Task.sleep(for: .milliseconds(260))
                     let pollJS = Self.pollCachedSampleJS(docID: docID)
-                    if case .success(let pollRaw) = await scriptRunner.executeBrowserJavaScript(pollJS, browser: browser),
-                       let polled = Self.parseJSResult(pollRaw),
-                       !polled.text.isEmpty {
-                        return ExtractedDocumentSample(
-                            text: polled.text,
-                            isTitleOnly: false,
-                            source: .browserJavaScript
-                        )
-                    }
-                    // One more quick poll for slower network responses
-                    try? await Task.sleep(for: .milliseconds(350))
-                    if case .success(let pollRaw2) = await scriptRunner.executeBrowserJavaScript(pollJS, browser: browser),
-                       let polled2 = Self.parseJSResult(pollRaw2),
-                       !polled2.text.isEmpty {
-                        return ExtractedDocumentSample(
-                            text: polled2.text,
-                            isTitleOnly: false,
-                            source: .browserJavaScript
-                        )
+                    for delayMs in pollDelaysMs {
+                        try? await Task.sleep(for: .milliseconds(delayMs))
+                        if case .success(let pollRaw) = await scriptRunner.executeBrowserJavaScript(pollJS, browser: browser),
+                           let polled = Self.parseJSResult(pollRaw),
+                           !polled.text.isEmpty {
+                            return ExtractedDocumentSample(
+                                text: polled.text,
+                                isTitleOnly: false,
+                                source: .browserJavaScript
+                            )
+                        }
                     }
                 }
                 if !parsed.text.isEmpty {
@@ -412,59 +328,9 @@ public final class DocumentContentExtractor {
 
         case .failure(let error):
             let blocked = Self.isJavaScriptDisabledError(error)
-            if blocked {
+            if logJSBlocked && blocked {
                 Self.logger.info("Browser JS via Apple Events disabled for \(browser.bundleIdentifier, privacy: .public); using AX fallback")
             }
-            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
-        }
-    }
-
-    private func extractGoogleSlidesSample(
-        docID: String?,
-        fallbackTitle: String,
-        browser: SupportedBrowser,
-        pid: pid_t
-    ) async -> ExtractedDocumentSample {
-        guard let docID, !docID.isEmpty else {
-            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle)
-        }
-
-        let step1JS = Self.googleSlidesStep1JS(docID: docID)
-        switch await scriptRunner.executeBrowserJavaScript(step1JS, browser: browser) {
-        case .success(let raw):
-            if let parsed = Self.parseJSResult(raw) {
-                if parsed.text.count >= 40 {
-                    return ExtractedDocumentSample(
-                        text: parsed.text,
-                        isTitleOnly: false,
-                        source: .browserJavaScript
-                    )
-                }
-                if parsed.fetchStarted {
-                    try? await Task.sleep(for: .milliseconds(260))
-                    let pollJS = Self.pollCachedSampleJS(docID: docID)
-                    if case .success(let pollRaw) = await scriptRunner.executeBrowserJavaScript(pollJS, browser: browser),
-                       let polled = Self.parseJSResult(pollRaw),
-                       !polled.text.isEmpty {
-                        return ExtractedDocumentSample(
-                            text: polled.text,
-                            isTitleOnly: false,
-                            source: .browserJavaScript
-                        )
-                    }
-                }
-                if !parsed.text.isEmpty {
-                    return ExtractedDocumentSample(
-                        text: parsed.text,
-                        isTitleOnly: parsed.text.count < 40,
-                        source: .browserJavaScript
-                    )
-                }
-            }
-            return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: false)
-
-        case .failure(let error):
-            let blocked = Self.isJavaScriptDisabledError(error)
             return await extractBrowserAXFallback(pid: pid, fallbackTitle: fallbackTitle, jsBlocked: blocked)
         }
     }
@@ -501,8 +367,7 @@ public final class DocumentContentExtractor {
         if isTrusted {
             let appElement = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(appElement, 0.10)
-            if let window = copyAXElement(from: appElement, attribute: kAXFocusedWindowAttribute as String)
-                ?? copyAXElement(from: appElement, attribute: kAXMainWindowAttribute as String) {
+            if let window = AXElementHelper.focusedOrMainWindow(of: appElement, timeout: 0.10) {
                 AXUIElementSetMessagingTimeout(window, 0.10)
                 if let webArea = findWebArea(in: window, deadline: deadline) {
                     collectAXContentTexts(from: webArea, into: &collectedTexts, totalChars: &totalChars, deadline: deadline)
@@ -525,16 +390,8 @@ public final class DocumentContentExtractor {
                 .flatMap { DocumentURLParser.cleanGoogleDocumentTitle($0) }
                 ?? fallbackTitle)
             : fallbackTitle
-        if isMeaningfulTitle(windowTitle) {
-            return ExtractedDocumentSample(
-                text: windowTitle,
-                isTitleOnly: true,
-                source: .browserAXFallback,
-                browserJSBlocked: jsBlocked
-            )
-        }
         return ExtractedDocumentSample(
-            text: "",
+            text: isMeaningfulTitle(windowTitle) ? windowTitle : "",
             isTitleOnly: true,
             source: .browserAXFallback,
             browserJSBlocked: jsBlocked
@@ -631,7 +488,7 @@ public final class DocumentContentExtractor {
             if role == "AXMenuBar" || role == "AXMenu" || role == "AXButton" || role == "AXImage" || role == "AXStaticText" {
                 continue
             }
-            if let children = copyChildren(of: node) {
+            if let children = AXElementHelper.copyChildren(of: node, timeout: 0.10) {
                 for child in children {
                     queue.append((child, depth + 1))
                 }
@@ -669,36 +526,11 @@ public final class DocumentContentExtractor {
             if role == "AXMenuBar" || role == "AXMenu" || role == "AXToolbar" || role == "AXButton" || role == "AXImage" {
                 continue
             }
-            if let children = copyChildren(of: node) {
+            if let children = AXElementHelper.copyChildren(of: node, timeout: 0.10) {
                 for child in children {
                     queue.append((child, depth + 1))
                 }
             }
-        }
-    }
-
-    nonisolated private static func copyAXElement(from element: AXUIElement, attribute: String) -> AXUIElement? {
-        AXUIElementSetMessagingTimeout(element, 0.10)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            return nil
-        }
-        return unsafeDowncast(value, to: AXUIElement.self)
-    }
-
-    nonisolated private static func copyChildren(of element: AXUIElement) -> [AXUIElement]? {
-        AXUIElementSetMessagingTimeout(element, 0.10)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
-              let array = value as? NSArray else {
-            return nil
-        }
-        return array.compactMap { item in
-            let ref = item as CFTypeRef
-            guard CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-            return unsafeDowncast(ref, to: AXUIElement.self)
         }
     }
 }

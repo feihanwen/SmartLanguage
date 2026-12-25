@@ -53,14 +53,8 @@ public final class SwitchCoordinator: ObservableObject {
 
     private var contextMemory: BoundedContextMemory
     private var activeContextKey: String = ""
-    nonisolated(unsafe) private var workspaceObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var terminateAppObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var willTerminateObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var didWakeObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var screensDidWakeObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var sessionActiveObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var activeSpaceObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var screenParamsObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var appObservers: [NSObjectProtocol] = []
     nonisolated(unsafe) private var memorySaveTask: Task<Void, Never>?
     nonisolated(unsafe) private var browserPruneTask: Task<Void, Never>?
     nonisolated(unsafe) private var manualSwitchProbeTask: Task<Void, Never>?
@@ -143,15 +137,11 @@ public final class SwitchCoordinator: ObservableObject {
         wakeRecoveryTask?.cancel()
         healthCheckTask?.cancel()
         let wsNC = NSWorkspace.shared.notificationCenter
-        for observer in [workspaceObserver, terminateAppObserver, didWakeObserver, screensDidWakeObserver, sessionActiveObserver, activeSpaceObserver] {
-            if let observer {
-                wsNC.removeObserver(observer)
-            }
+        for observer in workspaceObservers {
+            wsNC.removeObserver(observer)
         }
-        for observer in [willTerminateObserver, screenParamsObserver] {
-            if let observer {
-                NotificationCenter.default.removeObserver(observer)
-            }
+        for observer in appObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -164,12 +154,7 @@ public final class SwitchCoordinator: ObservableObject {
                 self.contextMemory.recordManualSwitch(sourceID: descriptor.id)
                 self.scheduleMemorySaveIfNeeded()
             }
-            self.notchHUDController.syncPersistentDisplay(descriptor: descriptor, settings: self.config.notchHUD)
-            self.floatingIndicatorController.update(
-                descriptor: descriptor,
-                settings: self.config.floatingIndicator,
-                customColors: self.config.notchHUD.customSourceColors
-            )
+            self.syncPersistentIndicators(for: descriptor)
             self.objectWillChange.send()
         }
 
@@ -343,7 +328,7 @@ public final class SwitchCoordinator: ObservableObject {
 
     private func observeWorkspace() {
         let nc = NSWorkspace.shared.notificationCenter
-        workspaceObserver = nc.addObserver(
+        workspaceObservers.append(nc.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
@@ -354,9 +339,9 @@ public final class SwitchCoordinator: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.handleAppActivated(app)
             }
-        }
+        })
 
-        terminateAppObserver = nc.addObserver(
+        workspaceObservers.append(nc.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
             queue: .main
@@ -368,9 +353,10 @@ public final class SwitchCoordinator: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.handleAppTerminated(bundleID: bundleID)
             }
-        }
+        })
 
-        willTerminateObserver = NotificationCenter.default.addObserver(
+        // Must run synchronously on termination so memory persists and system indicators restore before exit.
+        appObservers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
@@ -378,39 +364,26 @@ public final class SwitchCoordinator: ObservableObject {
             MainActor.assumeIsolated {
                 self?.prepareForTermination()
             }
+        })
+
+        let wakeNotifications: [(Notification.Name, String)] = [
+            (NSWorkspace.didWakeNotification, "didWake"),
+            (NSWorkspace.screensDidWakeNotification, "screensDidWake"),
+            (NSWorkspace.sessionDidBecomeActiveNotification, "sessionDidBecomeActive")
+        ]
+        for (name, reason) in wakeNotifications {
+            workspaceObservers.append(nc.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.scheduleSystemWakeRecovery(reason: reason)
+                }
+            })
         }
 
-        didWakeObserver = nc.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.scheduleSystemWakeRecovery(reason: "didWake")
-            }
-        }
-
-        screensDidWakeObserver = nc.addObserver(
-            forName: NSWorkspace.screensDidWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.scheduleSystemWakeRecovery(reason: "screensDidWake")
-            }
-        }
-
-        sessionActiveObserver = nc.addObserver(
-            forName: NSWorkspace.sessionDidBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.scheduleSystemWakeRecovery(reason: "sessionDidBecomeActive")
-            }
-        }
-
-        activeSpaceObserver = nc.addObserver(
+        workspaceObservers.append(nc.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
@@ -419,9 +392,9 @@ public final class SwitchCoordinator: ObservableObject {
                 self?.notchHUDController.handleActiveSpaceChanged()
                 self?.floatingIndicatorController.handleScreenOrWakeChange()
             }
-        }
+        })
 
-        screenParamsObserver = NotificationCenter.default.addObserver(
+        appObservers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
@@ -430,7 +403,7 @@ public final class SwitchCoordinator: ObservableObject {
                 self?.notchHUDController.handleScreenOrWakeChange()
                 self?.floatingIndicatorController.handleScreenOrWakeChange()
             }
-        }
+        })
     }
 
     private func scheduleSystemWakeRecovery(reason: String) {
@@ -465,14 +438,42 @@ public final class SwitchCoordinator: ObservableObject {
         }
     }
 
-    private func syncPersistentIndicators() {
-        let current = inputSourceManager.currentInputSource
-        notchHUDController.syncPersistentDisplay(descriptor: current, settings: config.notchHUD)
+    private func syncPersistentIndicators(for descriptor: InputSourceDescriptor? = nil) {
+        let target = descriptor ?? inputSourceManager.currentInputSource
+        notchHUDController.syncPersistentDisplay(descriptor: target, settings: config.notchHUD)
         floatingIndicatorController.update(
-            descriptor: current,
+            descriptor: target,
             settings: config.floatingIndicator,
             customColors: config.notchHUD.customSourceColors
         )
+    }
+
+    private func resetActiveAppState(bundleID: String, pid: pid_t, runningApp: NSRunningApplication?) {
+        frontmostApp = ActiveAppInfo(
+            bundleIdentifier: bundleID,
+            name: runningApp?.localizedName ?? bundleID,
+            path: runningApp?.bundleURL?.path,
+            pid: pid
+        )
+        // Always clear previous browser URL & document state when switching apps to avoid stale contexts
+        currentBrowserURL = nil
+        currentBrowserDomain = nil
+        currentDocumentIdentity = nil
+        currentDocumentDetection = nil
+    }
+
+    private func syncContextMonitors(bundleID: String, pid: pid_t) {
+        if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), config.browserRulesEnabled {
+            browserMonitor.attach(to: browser, pid: pid)
+        } else {
+            browserMonitor.detach()
+        }
+
+        if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
+            documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: pid)
+        } else {
+            documentWindowMonitor.detach()
+        }
     }
 
     private func handleAppTerminated(bundleID: String) {
@@ -509,27 +510,8 @@ public final class SwitchCoordinator: ObservableObject {
             contextMemory.clearNewTabManualOverride(browserBundleID: prevBundleID)
         }
 
-        let name = app.localizedName ?? bundleID
-        let path = app.bundleURL?.path
-        frontmostApp = ActiveAppInfo(bundleIdentifier: bundleID, name: name, path: path, pid: app.processIdentifier)
-
-        // Always clear previous browser URL & document state when switching apps to avoid stale contexts
-        currentBrowserURL = nil
-        currentBrowserDomain = nil
-        currentDocumentIdentity = nil
-        currentDocumentDetection = nil
-
-        if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), config.browserRulesEnabled {
-            browserMonitor.attach(to: browser, pid: app.processIdentifier)
-        } else {
-            browserMonitor.detach()
-        }
-
-        if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
-            documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: app.processIdentifier)
-        } else {
-            documentWindowMonitor.detach()
-        }
+        resetActiveAppState(bundleID: bundleID, pid: app.processIdentifier, runningApp: app)
+        syncContextMonitors(bundleID: bundleID, pid: app.processIdentifier)
 
         inputFocusMonitor.attach(bundleID: bundleID, pid: app.processIdentifier)
         updateActiveContextKey(didChangeContext: true)
@@ -557,25 +539,10 @@ public final class SwitchCoordinator: ObservableObject {
         if frontmostApp?.bundleIdentifier != bundleID {
             contextMemory.leaveCurrentContext(currentSourceID: inputSourceManager.currentInputSource?.id)
             let running = NSRunningApplication(processIdentifier: pid) ?? NSWorkspace.shared.frontmostApplication
-            let name = running?.localizedName ?? bundleID
-            let path = running?.bundleURL?.path
-            frontmostApp = ActiveAppInfo(bundleIdentifier: bundleID, name: name, path: path, pid: pid)
-            currentBrowserURL = nil
-            currentBrowserDomain = nil
-            currentDocumentIdentity = nil
-            currentDocumentDetection = nil
+            resetActiveAppState(bundleID: bundleID, pid: pid, runningApp: running)
             Task { @MainActor [weak self] in
                 guard let self, self.frontmostApp?.pid == pid else { return }
-                if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), self.config.browserRulesEnabled {
-                    self.browserMonitor.attach(to: browser, pid: pid)
-                } else {
-                    self.browserMonitor.detach()
-                }
-                if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
-                    self.documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: pid)
-                } else {
-                    self.documentWindowMonitor.detach()
-                }
+                self.syncContextMonitors(bundleID: bundleID, pid: pid)
             }
         }
 
@@ -584,18 +551,12 @@ public final class SwitchCoordinator: ObservableObject {
 
         // Pure-string document lookup from cached URL/identity (never call AX or AppleScript in CGEventTap)
         var docIdentity = currentDocumentIdentity
-        if isBrowser && config.browserRulesEnabled, let urlToUse {
+        if let urlToUse {
             let parsedDoc = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: bundleID, windowTitle: nil)
-            if let parsedDoc {
-                if parsedDoc.contextKey != docIdentity?.contextKey {
-                    docIdentity = parsedDoc
-                    currentDocumentIdentity = docIdentity
-                    currentDocumentDetection = docIdentity.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
-                }
-            } else if docIdentity != nil {
-                docIdentity = nil
-                currentDocumentIdentity = nil
-                currentDocumentDetection = nil
+            if parsedDoc?.contextKey != docIdentity?.contextKey {
+                docIdentity = parsedDoc
+                currentDocumentIdentity = parsedDoc
+                currentDocumentDetection = parsedDoc.flatMap { documentDetectionCache.cachedResult(for: $0.contextKey) }
             }
         }
 
@@ -604,7 +565,7 @@ public final class SwitchCoordinator: ObservableObject {
 
         let eligibleUIKey = eligibleUIContentContextKey(
             bundleID: bundleID,
-            urlString: isBrowser ? urlToUse : nil,
+            urlString: urlToUse,
             isBrowser: isBrowser,
             docIdentity: docIdentity
         )
@@ -613,7 +574,7 @@ public final class SwitchCoordinator: ObservableObject {
 
         let context = SwitchContext(
             bundleIdentifier: bundleID,
-            urlString: isBrowser ? urlToUse : nil,
+            urlString: urlToUse,
             isSupportedBrowser: isBrowser,
             documentIdentity: docIdentity,
             detectedDocumentInputSourceID: cachedDetection?.resolvedInputSourceID,
@@ -621,26 +582,14 @@ public final class SwitchCoordinator: ObservableObject {
             detectedUIInputSourceID: cachedUIDetection?.resolvedInputSourceID,
             isUIDetectionPending: isUIPending
         )
-        let decision = RuleResolver.resolve(
-            context: context,
-            config: config,
-            memory: contextMemory.lookupDictionary,
-            manualOverrides: contextMemory.manualOverrides,
-            isPaused: isPaused
-        )
+        let decision = resolveRule(for: context)
 
         if decision.origin == .ignored {
-            if !activeContextKey.isEmpty {
-                contextMemory.enterContext("")
-                activeContextKey = ""
-            }
+            syncActiveContextKey(to: "")
             return .noSwitchNeeded
         }
 
-        if activeContextKey != decision.contextKey {
-            contextMemory.enterContext(decision.contextKey)
-            activeContextKey = decision.contextKey
-        }
+        syncActiveContextKey(to: decision.contextKey)
 
         let currentID = inputSourceManager.currentInputSource?.id
         guard let targetID = decision.targetInputSourceID, targetID != currentID else {
@@ -674,23 +623,8 @@ public final class SwitchCoordinator: ObservableObject {
         // Ensure frontmostApp stays in sync even if a fast cross-app click races ahead of didActivateApplicationNotification
         if frontmostApp?.bundleIdentifier != bundleID {
             let running = NSRunningApplication(processIdentifier: pid) ?? NSWorkspace.shared.frontmostApplication
-            let name = running?.localizedName ?? bundleID
-            let path = running?.bundleURL?.path
-            frontmostApp = ActiveAppInfo(bundleIdentifier: bundleID, name: name, path: path, pid: pid)
-            currentBrowserURL = nil
-            currentBrowserDomain = nil
-            currentDocumentIdentity = nil
-            currentDocumentDetection = nil
-            if let browser = SupportedBrowser.match(bundleIdentifier: bundleID), config.browserRulesEnabled {
-                browserMonitor.attach(to: browser, pid: pid)
-            } else {
-                browserMonitor.detach()
-            }
-            if NativeDocumentIdentityParser.isSupportedNativeApp(bundleIdentifier: bundleID) {
-                documentWindowMonitor.attach(bundleIdentifier: bundleID, pid: pid)
-            } else {
-                documentWindowMonitor.detach()
-            }
+            resetActiveAppState(bundleID: bundleID, pid: pid, runningApp: running)
+            syncContextMonitors(bundleID: bundleID, pid: pid)
         }
 
         guard let app = frontmostApp else { return }
@@ -714,7 +648,7 @@ public final class SwitchCoordinator: ObservableObject {
 
         // Resolve current document identity (Google Docs/Slides/Sheets or Word/PPT)
         var docIdentity: DocumentIdentity? = nil
-        if isBrowser && config.browserRulesEnabled, let urlToUse {
+        if let urlToUse {
             let windowTitle = await DocumentWindowMonitor.fetchFocusedWindowTitle(forPID: app.pid)
             guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier else { return }
             docIdentity = DocumentURLParser.parse(urlString: urlToUse, browserBundleID: app.bundleIdentifier, windowTitle: windowTitle)
@@ -735,11 +669,7 @@ public final class SwitchCoordinator: ObservableObject {
                 && contextMemory.inputSourceID(for: docIdentity.contextKey) != nil
             if !hasMemory && config.documentLanguage.isContentAutoDetectEnabled(for: docIdentity.kind) {
                 triggerDocumentPreheatIfNeeded(identity: docIdentity, browser: browser, pid: app.pid)
-                if documentDetectionCache.isInFlight(for: docIdentity.contextKey) {
-                    cachedDetection = await documentDetectionCache.awaitIfInFlight(for: docIdentity.contextKey, timeoutMs: 250)
-                } else {
-                    cachedDetection = documentDetectionCache.cachedResult(for: docIdentity.contextKey)
-                }
+                cachedDetection = await documentDetectionCache.awaitIfInFlight(for: docIdentity.contextKey, timeoutMs: 250)
                 guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier,
                       self.currentDocumentIdentity?.contextKey == docIdentity.contextKey else {
                     return
@@ -758,7 +688,7 @@ public final class SwitchCoordinator: ObservableObject {
         if docIdentity == nil,
            let uiKey = eligibleUIContentContextKey(
                bundleID: app.bundleIdentifier,
-               urlString: isBrowser ? urlToUse : nil,
+               urlString: urlToUse,
                isBrowser: isBrowser,
                docIdentity: nil
            ) {
@@ -775,11 +705,7 @@ public final class SwitchCoordinator: ObservableObject {
                     force: true
                 )
             }
-            if uiDetectionCache.isInFlight(for: uiKey) {
-                cachedUIDetection = await uiDetectionCache.awaitIfInFlight(for: uiKey, timeoutMs: 220)
-            } else {
-                cachedUIDetection = uiDetectionCache.cachedResult(for: uiKey)
-            }
+            cachedUIDetection = await uiDetectionCache.awaitIfInFlight(for: uiKey, timeoutMs: 220)
             guard self.frontmostApp?.bundleIdentifier == app.bundleIdentifier,
                   (!isBrowser || self.currentBrowserURL == urlToUse) else {
                 return
@@ -798,10 +724,27 @@ public final class SwitchCoordinator: ObservableObject {
             isUIDetectionPending: isUIPending,
             reason: .inputFocus
         )
-        let contextLabel = docIdentity.map { "\($0.displayName)" } ?? roleLabel
+        let contextLabel = docIdentity?.displayName ?? roleLabel
         let eventSummary = "\(app.name) · \(contextLabel) → \(outcome)"
         lastDiagnosticEvent = eventSummary
         Self.logger.info("\(eventSummary, privacy: .public)")
+    }
+
+    private func resolveRule(for context: SwitchContext) -> SwitchDecision {
+        RuleResolver.resolve(
+            context: context,
+            config: config,
+            memory: contextMemory.lookupDictionary,
+            manualOverrides: contextMemory.manualOverrides,
+            isPaused: isPaused
+        )
+    }
+
+    private func syncActiveContextKey(to key: String, forceEnter: Bool = false) {
+        if forceEnter || activeContextKey != key {
+            contextMemory.enterContext(key)
+        }
+        activeContextKey = key
     }
 
     private func updateActiveContextKey(didChangeContext: Bool = false) {
@@ -821,18 +764,9 @@ public final class SwitchCoordinator: ObservableObject {
             detectedDocumentInputSourceID: cachedDetection?.resolvedInputSourceID,
             isDocumentDetectionPending: isDocumentDetectionPending(for: docIdentity)
         )
-        let decision = RuleResolver.resolve(
-            context: context,
-            config: config,
-            memory: contextMemory.lookupDictionary,
-            manualOverrides: contextMemory.manualOverrides,
-            isPaused: isPaused
-        )
+        let decision = resolveRule(for: context)
         let effectiveKey = (decision.origin == .ignored) ? "" : decision.contextKey
-        if didChangeContext || activeContextKey != effectiveKey {
-            contextMemory.enterContext(effectiveKey)
-        }
-        activeContextKey = effectiveKey
+        syncActiveContextKey(to: effectiveKey, forceEnter: didChangeContext)
     }
 
     @discardableResult
@@ -858,26 +792,14 @@ public final class SwitchCoordinator: ObservableObject {
             isUIDetectionPending: isUIDetectionPending
         )
 
-        let decision = RuleResolver.resolve(
-            context: context,
-            config: config,
-            memory: contextMemory.lookupDictionary,
-            manualOverrides: contextMemory.manualOverrides,
-            isPaused: isPaused
-        )
+        let decision = resolveRule(for: context)
 
         if decision.origin == .ignored {
-            if !activeContextKey.isEmpty {
-                contextMemory.enterContext("")
-            }
-            activeContextKey = ""
+            syncActiveContextKey(to: "")
             return L10n.tr("diag.ignored_no_intervention")
         }
 
-        if activeContextKey != decision.contextKey {
-            contextMemory.enterContext(decision.contextKey)
-        }
-        activeContextKey = decision.contextKey
+        syncActiveContextKey(to: decision.contextKey)
 
         guard let targetID = decision.targetInputSourceID else {
             // Never write to contextMemory on focus alone; memory is only recorded on real typing or manual switch.
@@ -926,17 +848,9 @@ public final class SwitchCoordinator: ObservableObject {
             detectedUIInputSourceID: nil,
             isUIDetectionPending: false
         )
-        let probeDecision = RuleResolver.resolve(
-            context: probeContext,
-            config: config,
-            memory: contextMemory.lookupDictionary,
-            manualOverrides: contextMemory.manualOverrides,
-            isPaused: isPaused
-        )
+        let probeDecision = resolveRule(for: probeContext)
 
-        guard probeDecision.origin != .ignored,
-              probeDecision.origin != .paused,
-              probeDecision.targetInputSourceID == nil,
+        guard probeDecision.targetInputSourceID == nil,
               !probeDecision.contextKey.isEmpty,
               contextMemory.inputSourceID(for: probeDecision.contextKey) == nil else {
             return nil
@@ -1007,14 +921,23 @@ public final class SwitchCoordinator: ObservableObject {
            contextMemory.inputSourceID(for: identity.contextKey) != nil {
             return
         }
-        let settings = config.documentLanguage
-        let sources = inputSourceManager.availableInputSources
+        startDocumentPreheat(identity: identity, browser: browser, pid: pid, force: force, applySwitchIfResolved: false)
+    }
+
+    private func startDocumentPreheat(
+        identity: DocumentIdentity,
+        browser: SupportedBrowser?,
+        pid: pid_t,
+        force: Bool,
+        applySwitchIfResolved: Bool
+    ) {
+        let key = identity.contextKey
         documentDetectionCache.preheat(
             identity: identity,
             browser: browser,
             pid: pid,
-            settings: settings,
-            availableSources: sources,
+            settings: config.documentLanguage,
+            availableSources: inputSourceManager.availableInputSources,
             force: force
         ) { [weak self] result in
             guard let self else { return }
@@ -1023,10 +946,16 @@ public final class SwitchCoordinator: ObservableObject {
             } else if result.source == .browserJavaScript {
                 self.browserJavaScriptHintVisible = false
             }
-            if self.currentDocumentIdentity?.contextKey == identity.contextKey {
-                self.currentDocumentDetection = result
-                self.objectWillChange.send()
+            guard self.currentDocumentIdentity?.contextKey == key else { return }
+            self.currentDocumentDetection = result
+            if applySwitchIfResolved, let targetID = result.resolvedInputSourceID, !self.isPaused {
+                _ = self.inputSourceManager.selectInputSource(
+                    id: targetID,
+                    reason: .inputFocus,
+                    useIMEWorkaround: self.config.cjkWorkaroundEnabled
+                )
             }
+            self.objectWillChange.send()
         }
     }
 
@@ -1395,33 +1324,7 @@ public final class SwitchCoordinator: ObservableObject {
         inputFocusMonitor.resetSession()
 
         let browser = SupportedBrowser.match(bundleIdentifier: app.bundleIdentifier)
-        let settings = config.documentLanguage
-        let sources = inputSourceManager.availableInputSources
-        documentDetectionCache.preheat(
-            identity: docIdentity,
-            browser: browser,
-            pid: app.pid,
-            settings: settings,
-            availableSources: sources,
-            force: true
-        ) { [weak self] result in
-            guard let self else { return }
-            if result.browserJSBlocked {
-                self.browserJavaScriptHintVisible = true
-            } else if result.source == .browserJavaScript {
-                self.browserJavaScriptHintVisible = false
-            }
-            guard self.currentDocumentIdentity?.contextKey == key else { return }
-            self.currentDocumentDetection = result
-            if let targetID = result.resolvedInputSourceID, !self.isPaused {
-                _ = self.inputSourceManager.selectInputSource(
-                    id: targetID,
-                    reason: .inputFocus,
-                    useIMEWorkaround: self.config.cjkWorkaroundEnabled
-                )
-            }
-            self.objectWillChange.send()
-        }
+        startDocumentPreheat(identity: docIdentity, browser: browser, pid: app.pid, force: true, applySwitchIfResolved: true)
     }
 
     public func setShortcutRecordingActive(_ active: Bool) {
@@ -1551,13 +1454,12 @@ public final class SwitchCoordinator: ObservableObject {
 
     public func runningRegularApps() -> [ActiveAppInfo] {
         NSWorkspace.shared.runningApplications
-            .filter { app in
-                app.activationPolicy == .regular
-                    && app.bundleIdentifier != nil
-                    && app.bundleIdentifier != selfBundleID
-            }
             .compactMap { app in
-                guard let id = app.bundleIdentifier else { return nil }
+                guard app.activationPolicy == .regular,
+                      let id = app.bundleIdentifier,
+                      id != selfBundleID else {
+                    return nil
+                }
                 return ActiveAppInfo(
                     bundleIdentifier: id,
                     name: app.localizedName ?? id,

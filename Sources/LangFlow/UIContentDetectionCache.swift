@@ -23,28 +23,27 @@ public struct CachedUIDetection: Equatable, Sendable {
     }
 }
 
+extension CachedUIDetection: TimestampedDetectionEntry {}
+
 /// Session-scoped, in-memory cache of first-open UI/webpage language detection results.
 /// Strictly separated from user-confirmed `BoundedContextMemory` so read-only visits never pollute memory.
 @MainActor
 public final class UIContentDetectionCache {
     private let extractor: UIContentExtractor
-    private let maxEntries: Int
-    private var entries: [String: CachedUIDetection] = [:]
-    private var inFlightTasks: [String: Task<CachedUIDetection, Never>] = [:]
+    private let storage: DetectionCacheStorage<CachedUIDetection>
     private var retryTasks: [String: Task<Void, Never>] = [:]
-    private var waiters: [String: [CheckedContinuation<CachedUIDetection?, Never>]] = [:]
 
     public init(extractor: UIContentExtractor = UIContentExtractor(), maxEntries: Int = 120) {
         self.extractor = extractor
-        self.maxEntries = max(16, maxEntries)
+        self.storage = DetectionCacheStorage(maxEntries: maxEntries)
     }
 
     public func cachedResult(for key: String) -> CachedUIDetection? {
-        entries[key]
+        storage.cachedResult(for: key)
     }
 
     public func isInFlight(for key: String) -> Bool {
-        inFlightTasks[key] != nil
+        storage.isInFlight(for: key)
     }
 
     /// Once a context yields a concrete `.detected` or `.bilingualAmbiguous` result, it stays locked
@@ -52,10 +51,10 @@ public final class UIContentDetectionCache {
     /// Only `.insufficientText` (e.g. page still loading on first visit) can be retried after a short cooldown.
     public func shouldPreheat(for key: String) -> Bool {
         guard !key.isEmpty else { return false }
-        if inFlightTasks[key] != nil {
+        if storage.isInFlight(for: key) {
             return false
         }
-        guard let existing = entries[key] else {
+        guard let existing = storage.cachedResult(for: key) else {
             return true
         }
         if case .insufficientText = existing.outcome,
@@ -69,7 +68,7 @@ public final class UIContentDetectionCache {
     /// if the previous result was missing or `.insufficientText` (e.g. captured during blank page load).
     public func needsFreshDetectionOnFocus(for key: String) -> Bool {
         guard !key.isEmpty else { return false }
-        guard let existing = entries[key] else { return true }
+        guard let existing = storage.cachedResult(for: key) else { return true }
         if case .insufficientText = existing.outcome {
             return true
         }
@@ -93,22 +92,17 @@ public final class UIContentDetectionCache {
         }
 
         retryTasks.removeValue(forKey: contextKey)?.cancel()
-        inFlightTasks[contextKey]?.cancel()
+        storage.cancelInFlight(for: contextKey)
+        let token = storage.allocateToken()
 
-        let task = Task { @MainActor [weak self] () -> CachedUIDetection in
+        let task = Task { @MainActor [weak self] in
             if delayMs > 0 {
                 try? await Task.sleep(for: .milliseconds(delayMs))
             }
-            guard let self, !Task.isCancelled else {
-                if let self {
-                    self.inFlightTasks.removeValue(forKey: contextKey)
-                    self.resumeWaiters(for: contextKey, result: nil)
-                }
-                return CachedUIDetection(
-                    contextKey: contextKey,
-                    outcome: .insufficientText,
-                    resolvedInputSourceID: nil
-                )
+            guard let self else { return }
+            guard !Task.isCancelled else {
+                self.storage.finishCancelled(for: contextKey, token: token)
+                return
             }
 
             let text = await self.extractor.extractVisibleText(
@@ -123,18 +117,11 @@ public final class UIContentDetectionCache {
                 minUnits: minUnits,
                 isTitleOnly: false
             )
-
-            let resolvedID: String?
-            if case .detected(let langCode, _, _) = outcome {
-                resolvedID = LanguageInputSourceMapper.resolveInputSourceID(
-                    forLanguageCode: langCode,
-                    availableSources: availableSources,
-                    overrides: settings.languageInputSourceOverrides
-                )
-            } else {
-                resolvedID = nil
-            }
-
+            let resolvedID = resolveDetectedInputSourceID(
+                for: outcome,
+                availableSources: availableSources,
+                settings: settings
+            )
             let result = CachedUIDetection(
                 contextKey: contextKey,
                 outcome: outcome,
@@ -142,132 +129,89 @@ public final class UIContentDetectionCache {
                 timestamp: Date()
             )
 
-            if !Task.isCancelled {
-                self.entries[contextKey] = result
-                self.evictIfNeeded()
-                self.inFlightTasks.removeValue(forKey: contextKey)
-                self.resumeWaiters(for: contextKey, result: result)
-
-                // If the initial preheat ran while a newly opened webpage was still loading,
-                // schedule ONE read-only background retry (never triggers any input source switch).
-                if case .insufficientText = outcome,
-                   let retryDelay = retryOnInsufficientDelayMs,
-                   retryDelay > 0 {
-                    self.retryTasks[contextKey]?.cancel()
-                    self.retryTasks[contextKey] = Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .milliseconds(retryDelay))
-                        guard let self, !Task.isCancelled else { return }
-                        self.retryTasks.removeValue(forKey: contextKey)
-                        guard self.needsFreshDetectionOnFocus(for: contextKey),
-                              !self.isInFlight(for: contextKey) else {
-                            return
-                        }
-                        self.preheat(
-                            contextKey: contextKey,
-                            pid: pid,
-                            isBrowser: isBrowser,
-                            focusedElement: nil,
-                            settings: settings,
-                            availableSources: availableSources,
-                            delayMs: 0,
-                            retryOnInsufficientDelayMs: nil,
-                            force: true
-                        )
-                    }
-                }
-            } else {
-                self.inFlightTasks.removeValue(forKey: contextKey)
-                self.resumeWaiters(for: contextKey, result: nil)
+            guard !Task.isCancelled else {
+                self.storage.finishCancelled(for: contextKey, token: token)
+                return
             }
-            return result
+
+            guard self.storage.complete(for: contextKey, token: token, result: result) else {
+                return
+            }
+
+            // If the initial preheat ran while a newly opened webpage was still loading,
+            // schedule ONE read-only background retry (never triggers any input source switch).
+            if case .insufficientText = outcome,
+               let retryDelay = retryOnInsufficientDelayMs,
+               retryDelay > 0 {
+                self.retryTasks[contextKey]?.cancel()
+                self.retryTasks[contextKey] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(retryDelay))
+                    guard let self, !Task.isCancelled else { return }
+                    self.retryTasks.removeValue(forKey: contextKey)
+                    guard self.needsFreshDetectionOnFocus(for: contextKey),
+                          !self.isInFlight(for: contextKey) else {
+                        return
+                    }
+                    self.preheat(
+                        contextKey: contextKey,
+                        pid: pid,
+                        isBrowser: isBrowser,
+                        focusedElement: nil,
+                        settings: settings,
+                        availableSources: availableSources,
+                        delayMs: 0,
+                        retryOnInsufficientDelayMs: nil,
+                        force: true
+                    )
+                }
+            }
         }
 
-        inFlightTasks[contextKey] = task
+        storage.startTask(for: contextKey, token: token, task: task)
     }
 
     public func awaitIfInFlight(for key: String, timeoutMs: Int = 200) async -> CachedUIDetection? {
-        if inFlightTasks[key] == nil {
-            return entries[key]
-        }
-
-        return await withCheckedContinuation { (continuation: CheckedContinuation<CachedUIDetection?, Never>) in
-            waiters[key, default: []].append(continuation)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(max(20, timeoutMs)))
-                guard let self else { return }
-                self.resumeWaiters(for: key, result: self.entries[key])
-            }
-        }
+        await storage.awaitIfInFlight(for: key, timeoutMs: timeoutMs)
     }
 
     public func clearBrowserDomains(browserBundleID: String) {
         let prefix = "domain:\(browserBundleID):"
-        for key in Array(entries.keys) where key.hasPrefix(prefix) {
-            entries.removeValue(forKey: key)
+        for key in Array(storage.entries.keys) where key.hasPrefix(prefix) {
+            storage.entries.removeValue(forKey: key)
         }
         for key in Array(retryTasks.keys) where key.hasPrefix(prefix) {
             retryTasks.removeValue(forKey: key)?.cancel()
         }
-        for key in Array(inFlightTasks.keys) where key.hasPrefix(prefix) {
-            inFlightTasks.removeValue(forKey: key)?.cancel()
-            resumeWaiters(for: key, result: nil)
+        for key in Array(storage.inFlightTasks.keys) where key.hasPrefix(prefix) {
+            storage.cancelInFlight(for: key)
+            storage.resumeWaiters(for: key, result: nil)
         }
     }
 
     public func pruneBrowserDomains(browserBundleID: String, activeHosts: Set<String>) {
         let normalizedHosts = Set(activeHosts.map { $0.lowercased() })
         let prefix = "domain:\(browserBundleID):"
-        for key in Array(entries.keys) where key.hasPrefix(prefix) {
-            let host = String(key.dropFirst(prefix.count))
-            if !normalizedHosts.contains(host) {
-                entries.removeValue(forKey: key)
-            }
+        let shouldPrune: (String) -> Bool = { key in
+            key.hasPrefix(prefix) && !normalizedHosts.contains(String(key.dropFirst(prefix.count)))
         }
-        for key in Array(retryTasks.keys) where key.hasPrefix(prefix) {
-            let host = String(key.dropFirst(prefix.count))
-            if !normalizedHosts.contains(host) {
-                retryTasks.removeValue(forKey: key)?.cancel()
-            }
+        for key in Array(storage.entries.keys) where shouldPrune(key) {
+            storage.entries.removeValue(forKey: key)
+        }
+        for key in Array(retryTasks.keys) where shouldPrune(key) {
+            retryTasks.removeValue(forKey: key)?.cancel()
         }
     }
 
     public func invalidate(for key: String) {
         retryTasks.removeValue(forKey: key)?.cancel()
-        inFlightTasks[key]?.cancel()
-        inFlightTasks.removeValue(forKey: key)
-        entries.removeValue(forKey: key)
-        resumeWaiters(for: key, result: nil)
+        storage.invalidate(for: key)
     }
 
     public func invalidateAll() {
-        for (_, task) in retryTasks {
+        for task in retryTasks.values {
             task.cancel()
         }
         retryTasks.removeAll()
-        for (_, task) in inFlightTasks {
-            task.cancel()
-        }
-        inFlightTasks.removeAll()
-        entries.removeAll()
-        let keys = Array(waiters.keys)
-        for key in keys {
-            resumeWaiters(for: key, result: nil)
-        }
-    }
-
-    private func resumeWaiters(for key: String, result: CachedUIDetection?) {
-        guard let pending = waiters.removeValue(forKey: key), !pending.isEmpty else { return }
-        for continuation in pending {
-            continuation.resume(returning: result)
-        }
-    }
-
-    private func evictIfNeeded() {
-        guard entries.count > maxEntries else { return }
-        let sorted = entries.sorted { $0.value.timestamp < $1.value.timestamp }
-        let overflow = entries.count - maxEntries
-        for idx in 0..<overflow {
-            entries.removeValue(forKey: sorted[idx].key)
-        }
+        storage.invalidateAll()
     }
 }

@@ -14,13 +14,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         // Single-instance guard
-        if let bundleID = Bundle.main.bundleIdentifier {
-            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
-            if !others.isEmpty {
-                NSApplication.shared.terminate(nil)
-                return
-            }
+        if let bundleID = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            NSApplication.shared.terminate(nil)
+            return
         }
 
         // Prevent macOS App Nap from throttling background event monitors and notifications
@@ -72,6 +70,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        performTerminationCleanup()
+    }
+
+    private func performTerminationCleanup() {
         coordinator?.prepareForTermination()
         if let token = activityToken {
             ProcessInfo.processInfo.endActivity(token)
@@ -85,11 +87,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.coordinator?.prepareForTermination()
-                    if let token = self?.activityToken {
-                        ProcessInfo.processInfo.endActivity(token)
-                        self?.activityToken = nil
-                    }
+                    self?.performTerminationCleanup()
                     Darwin.exit(0)
                 }
             }

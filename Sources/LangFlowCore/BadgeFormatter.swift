@@ -44,9 +44,7 @@ public enum BadgeFormatter {
         // 3. Universal BCP-47 / ISO-639 language code handling covering ALL macOS languages
         if !primaryLang.isEmpty {
             let base = primaryLang.split(separator: "-").first.map(String.init) ?? primaryLang
-            if base == "mul" || base == "und" {
-                // Fall through to name-based heuristics
-            } else if base.count >= 2 && base.allSatisfy({ $0.isASCII && $0.isLetter }) {
+            if base != "mul", base != "und", base.count >= 2, base.allSatisfy({ $0.isASCII && $0.isLetter }) {
                 return String(base.prefix(2)).uppercased()
             }
         }
@@ -61,10 +59,7 @@ public enum BadgeFormatter {
 
         // 5. Fallback: first 2 letters/characters of localized name
         let filtered = localizedName.filter { $0.isLetter || $0.isNumber }
-        if filtered.isEmpty {
-            return "IN"
-        }
-        return String(filtered.prefix(2)).uppercased()
+        return filtered.isEmpty ? "IN" : String(filtered.prefix(2)).uppercased()
     }
 
     private static func normalizeLanguageTag(_ tag: String) -> String {

@@ -64,18 +64,14 @@ public enum URLRuleMatcher {
         normalized = normalized.trimmingTrailingSlashes()
         if normalized.isEmpty { return true }
 
-        for candidate in newTabExactOrPrefixURLs {
+        return newTabExactOrPrefixURLs.contains { candidate in
             let trimmedCandidate = candidate.trimmingTrailingSlashes()
             if candidate.hasSuffix("://") {
                 // Scheme-only entries like favorites:// or topsites://
-                if normalized.hasPrefix(candidate) || normalized == trimmedCandidate {
-                    return true
-                }
-            } else if normalized == trimmedCandidate || normalized.hasPrefix(trimmedCandidate + "/") {
-                return true
+                return normalized.hasPrefix(candidate) || normalized == trimmedCandidate
             }
+            return normalized == trimmedCandidate || normalized.hasPrefix(trimmedCandidate + "/")
         }
-        return false
     }
 
     /// Extracts a clean display domain (without scheme, port, path, or leading `www.`).
@@ -83,10 +79,7 @@ public enum URLRuleMatcher {
         guard let parsed = parse(urlString), !parsed.host.isEmpty else {
             return nil
         }
-        if parsed.host.hasPrefix("www.") && parsed.host.count > 4 {
-            return String(parsed.host.dropFirst(4))
-        }
-        return parsed.host
+        return stripLeadingWWW(parsed.host)
     }
 
     /// Matches the most specific enabled URL rule against the provided URL string.
@@ -151,18 +144,23 @@ public enum URLRuleMatcher {
         }
     }
 
+    static func makeURLComponents(from raw: String) -> URLComponents? {
+        let candidate = raw.contains("://") ? raw : "https://\(raw)"
+        return URLComponents(string: candidate)
+    }
+
+    static func stripLeadingWWW(_ host: String) -> String {
+        if host.hasPrefix("www.") && host.count > 4 {
+            return String(host.dropFirst(4))
+        }
+        return host
+    }
+
     private static func parse(_ raw: String) -> ParsedURL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let candidate: String
-        if trimmed.contains("://") {
-            candidate = trimmed
-        } else {
-            candidate = "https://\(trimmed)"
-        }
-
-        guard let components = URLComponents(string: candidate),
+        guard let components = makeURLComponents(from: trimmed),
               let host = components.host?.lowercased(),
               !host.isEmpty else {
             return nil
@@ -194,8 +192,8 @@ public enum URLRuleMatcher {
             value = String(value[..<queryIndex])
         }
 
-        let hostPart: String
-        var pathPart: String?
+        var hostPart: String
+        let pathPart: String?
         if let slashIndex = value.firstIndex(of: "/") {
             hostPart = String(value[..<slashIndex])
             let rawPath = String(value[slashIndex...]).trimmingTrailingSlashes()
@@ -205,15 +203,10 @@ public enum URLRuleMatcher {
             pathPart = nil
         }
 
-        var cleanHost = hostPart
-        if let colonIndex = cleanHost.firstIndex(of: ":") {
-            cleanHost = String(cleanHost[..<colonIndex])
+        if let colonIndex = hostPart.firstIndex(of: ":") {
+            hostPart = String(hostPart[..<colonIndex])
         }
-        if cleanHost.hasPrefix("www.") && cleanHost.count > 4 {
-            cleanHost = String(cleanHost.dropFirst(4))
-        }
-
-        return (cleanHost, pathPart)
+        return (stripLeadingWWW(hostPart), pathPart)
     }
 
     private static func stripScheme(_ lowercased: String) -> String {

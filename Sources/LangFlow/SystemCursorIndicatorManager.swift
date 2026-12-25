@@ -16,40 +16,13 @@ public final class SystemCursorIndicatorManager {
 
     /// Reads whether the native macOS menu bar input source icon is hidden (`com.apple.TextInputMenu` -> `visible`).
     public static func isNativeMenuBarInputIndicatorHidden() -> Bool {
-        guard let value = CFPreferencesCopyValue(
-            textInputMenuVisibleKey,
-            textInputMenuDomain,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        ) else {
-            return false
-        }
-
-        if CFGetTypeID(value) == CFBooleanGetTypeID() {
-            return !CFBooleanGetValue(unsafeDowncast(value, to: CFBoolean.self))
-        }
-        if let number = value as? NSNumber {
-            return number.intValue == 0
-        }
-        return false
+        isPreferenceFalse(key: textInputMenuVisibleKey, applicationID: textInputMenuDomain)
     }
 
     /// Updates `com.apple.TextInputMenu` `visible` and restarts `TextInputMenuAgent`
     /// so macOS immediately hides or restores the native menu bar language indicator without reboot.
     public static func setNativeMenuBarInputIndicatorHidden(_ hidden: Bool, synchronous: Bool = false) {
-        let cfValue: CFPropertyList = hidden ? kCFBooleanFalse : kCFBooleanTrue
-        CFPreferencesSetValue(
-            textInputMenuVisibleKey,
-            cfValue,
-            textInputMenuDomain,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        )
-        CFPreferencesSynchronize(
-            textInputMenuDomain,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        )
+        writePreference(hidden ? kCFBooleanFalse : kCFBooleanTrue, key: textInputMenuVisibleKey, applicationID: textInputMenuDomain)
         restartTextInputMenuAgent(synchronous: synchronous)
     }
 
@@ -58,9 +31,18 @@ public final class SystemCursorIndicatorManager {
     }
 
     public static func isSystemIndicatorDisabled() -> Bool {
+        isPreferenceFalse(key: key, applicationID: kCFPreferencesAnyApplication)
+    }
+
+    public static func setSystemIndicatorHidden(_ hidden: Bool, synchronous: Bool = false) {
+        writePreference(hidden ? kCFBooleanFalse : nil, key: key, applicationID: kCFPreferencesAnyApplication)
+        restartCursorUIViewService(synchronous: synchronous)
+    }
+
+    private static func isPreferenceFalse(key: CFString, applicationID: CFString) -> Bool {
         guard let value = CFPreferencesCopyValue(
             key,
-            kCFPreferencesAnyApplication,
+            applicationID,
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         ) else {
@@ -76,21 +58,19 @@ public final class SystemCursorIndicatorManager {
         return false
     }
 
-    public static func setSystemIndicatorHidden(_ hidden: Bool, synchronous: Bool = false) {
-        let cfValue: CFPropertyList? = hidden ? kCFBooleanFalse : nil
+    private static func writePreference(_ value: CFPropertyList?, key: CFString, applicationID: CFString) {
         CFPreferencesSetValue(
             key,
-            cfValue,
-            kCFPreferencesAnyApplication,
+            value,
+            applicationID,
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
         CFPreferencesSynchronize(
-            kCFPreferencesAnyApplication,
+            applicationID,
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        restartCursorUIViewService(synchronous: synchronous)
     }
 
     /// Restarts CursorUIViewService and TextInputSwitcher (SIGKILL, since CursorUIViewService ignores SIGTERM)

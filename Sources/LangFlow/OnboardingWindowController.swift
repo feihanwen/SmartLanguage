@@ -39,23 +39,14 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
             let rootView = OnboardingView(coordinator: coordinator) { [weak self] in
                 self?.finishAndClose()
             }
-            let hostingController = NSHostingController(rootView: rootView)
-
-            let win = NSWindow(contentViewController: hostingController)
-            win.title = L10n.tr("onboarding.window_title")
-            win.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
-            win.titlebarAppearsTransparent = true
-            win.titleVisibility = .hidden
-            win.isMovableByWindowBackground = true
-            win.isOpaque = false
-            win.backgroundColor = .clear
-            win.setContentSize(NSSize(width: 660, height: 580))
-            win.contentMinSize = NSSize(width: 640, height: 540)
-            win.isReleasedWhenClosed = false
-            win.center()
-            win.delegate = self
-
-            self.window = win
+            self.window = makeFrostedWindow(
+                rootView: rootView,
+                title: L10n.tr("onboarding.window_title"),
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                contentSize: NSSize(width: 660, height: 580),
+                minSize: NSSize(width: 640, height: 540),
+                delegate: self
+            )
         }
 
         isShowing = true

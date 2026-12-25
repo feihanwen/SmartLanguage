@@ -30,58 +30,45 @@ public final class RuleStore: Sendable {
 
     /// Loads user settings from disk, or returns default settings if not found.
     public func load() -> AppConfig {
-        guard FileManager.default.fileExists(atPath: configURL.path) else {
-            return .default
-        }
-        do {
-            let data = try Data(contentsOf: configURL)
-            let decoder = JSONDecoder()
-            return try decoder.decode(AppConfig.self, from: data)
-        } catch {
-            return .default
-        }
+        readJSON(from: configURL, default: .default)
     }
 
     /// Saves user settings safely to config.json.
     @discardableResult
     public func save(_ config: AppConfig) -> Bool {
-        do {
-            let directory = configURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(config)
-            try data.write(to: configURL, options: [.atomic])
-            return true
-        } catch {
-            return false
-        }
+        writeJSON(config, to: configURL)
     }
 
     public func loadMemory() -> [String: String] {
-        guard FileManager.default.fileExists(atPath: memoryURL.path) else {
-            return [:]
-        }
-        do {
-            let data = try Data(contentsOf: memoryURL)
-            let decoder = JSONDecoder()
-            return try decoder.decode([String: String].self, from: data)
-        } catch {
-            return [:]
-        }
+        readJSON(from: memoryURL, default: [:])
     }
 
     @discardableResult
     public func saveMemory(_ memory: [String: String]) -> Bool {
+        writeJSON(memory, to: memoryURL)
+    }
+
+    private func readJSON<T: Decodable>(from url: URL, default fallback: T) -> T {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return fallback
+        }
         do {
-            let directory = memoryURL.deletingLastPathComponent()
+            let data = try Data(contentsOf: url)
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            return fallback
+        }
+    }
+
+    private func writeJSON<T: Encodable>(_ value: T, to url: URL) -> Bool {
+        do {
+            let directory = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(memory)
-            try data.write(to: memoryURL, options: [.atomic])
+            let data = try encoder.encode(value)
+            try data.write(to: url, options: [.atomic])
             return true
         } catch {
             return false
