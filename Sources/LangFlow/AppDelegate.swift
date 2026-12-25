@@ -1,3 +1,4 @@
+// Starts the menu-bar app, keeps only one copy running, and cleans up on quit.
 import AppKit
 import Darwin
 import Foundation
@@ -7,6 +8,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: SwitchCoordinator?
     private var menuBarController: MenuBarController?
     private var settingsWindowController: SettingsWindowController?
+    private var onboardingWindowController: OnboardingWindowController?
     private var activityToken: NSObjectProtocol?
     private var terminationSignalSources: [DispatchSourceSignal] = []
 
@@ -32,15 +34,41 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         installMinimalEditMenu()
 
         let coordinator = SwitchCoordinator()
-        let settingsController = SettingsWindowController(coordinator: coordinator)
+        let onboardingController = OnboardingWindowController(coordinator: coordinator)
+        let settingsController = SettingsWindowController(coordinator: coordinator) { [weak onboardingController] in
+            onboardingController?.showOnboarding()
+        }
+        onboardingController.onVisibilityChanged = { [weak self] in
+            self?.updateDockVisibility()
+        }
+        settingsController.onVisibilityChanged = { [weak self] in
+            self?.updateDockVisibility()
+        }
         let menuBarController = MenuBarController(coordinator: coordinator) { [weak settingsController] in
             settingsController?.showSettings()
         }
 
         self.coordinator = coordinator
+        self.onboardingWindowController = onboardingController
         self.settingsWindowController = settingsController
         self.menuBarController = menuBarController
         installTerminationSignalHandlers()
+
+        if !coordinator.config.hasCompletedOnboarding {
+            onboardingController.showOnboarding()
+        }
+    }
+
+    private func updateDockVisibility() {
+        let shouldShowInDock = (onboardingWindowController?.isVisible == true)
+            || (settingsWindowController?.isVisible == true)
+        let targetPolicy: NSApplication.ActivationPolicy = shouldShowInDock ? .regular : .accessory
+        if NSApp.activationPolicy() != targetPolicy {
+            NSApp.setActivationPolicy(targetPolicy)
+        }
+        if shouldShowInDock {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
@@ -71,7 +99,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settingsWindowController?.showSettings()
+        if onboardingWindowController?.isVisible == true {
+            onboardingWindowController?.showOnboarding()
+        } else {
+            settingsWindowController?.showSettings()
+        }
         return true
     }
 

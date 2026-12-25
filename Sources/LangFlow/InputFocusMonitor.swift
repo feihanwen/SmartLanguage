@@ -1,3 +1,4 @@
+// Watches mouse clicks, Accessibility focus, and key presses to know when the user is typing.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -18,6 +19,7 @@ public final class InputFocusMonitor {
     public var onPotentialManualSwitchKey: (() -> Void)?
     public var onDiagnosticEvent: ((String) -> Void)?
     public var onAccessibilityBecameGranted: (() -> Void)?
+    public var onAccessibilityRevoked: (() -> Void)?
     public var onPeekShortcutMatched: ((_ keyCode: UInt16, _ flags: CGEventFlags) -> Bool)?
     public var isTypingKeyTriggerEnabled: Bool = true
 
@@ -148,7 +150,7 @@ public final class InputFocusMonitor {
 
     public func performHealthCheck() {
         guard AXIsProcessTrusted() else {
-            startPermissionPolling()
+            stopAllMonitors()
             return
         }
         keyboardTap.ensureAlive()
@@ -160,6 +162,27 @@ public final class InputFocusMonitor {
                 scheduleFocusPreCache(bundleID: bundleID, pid: pid)
             }
         }
+    }
+
+    /// Immediately tears down all global event taps, mouse monitors, and AX observers
+    /// (called when Accessibility permission is revoked at runtime).
+    public func stopAllMonitors() {
+        keyboardTap.stop()
+        if let existing = mouseMonitor {
+            NSEvent.removeMonitor(existing)
+            mouseMonitor = nil
+        }
+        focusProbeTask?.cancel()
+        focusProbeTask = nil
+        attachRetryTask?.cancel()
+        attachRetryTask = nil
+        pendingClickTask?.cancel()
+        pendingClickTask = nil
+        detachObserverOnly()
+        stateMachine.resetSession()
+        activeInputElement = nil
+        cachedFocusedAttrs = nil
+        startPermissionPolling()
     }
 
     public func attach(bundleID: String, pid: pid_t) {
@@ -301,6 +324,12 @@ public final class InputFocusMonitor {
         keyboardTap.onPeekShortcutMatched = { [weak self] keyCode, flags in
             guard let self else { return false }
             return self.onPeekShortcutMatched?(keyCode, flags) ?? false
+        }
+        keyboardTap.onAccessibilityRevoked = { [weak self] in
+            guard let self else { return }
+            Self.logger.warning("Accessibility permission revoked in KeyboardTriggerTap; stopping all monitors")
+            self.stopAllMonitors()
+            self.onAccessibilityRevoked?()
         }
         keyboardTap.onKeyDownDecision = { [weak self] keyCode, flags in
             guard let self else { return .passThrough }
@@ -521,7 +550,7 @@ public final class InputFocusMonitor {
         isRetry: Bool
     ) {
         guard AXIsProcessTrusted() else {
-            startPermissionPolling()
+            stopAllMonitors()
             return
         }
 

@@ -1,3 +1,4 @@
+// Main SwiftUI settings window for managing app rules, websites, appearance, and general options.
 import AppKit
 import LangFlowCore
 import SwiftUI
@@ -43,31 +44,33 @@ public struct SettingsView: View {
     @ObservedObject var coordinator: SwitchCoordinator
     @ObservedObject private var permissionManager: PermissionManager
     @ObservedObject private var inputSourceManager: InputSourceManager
+    private let onOpenOnboarding: (() -> Void)?
     @State private var selection: SettingsSection = .apps
 
-    public init(coordinator: SwitchCoordinator) {
+    public init(coordinator: SwitchCoordinator, onOpenOnboarding: (() -> Void)? = nil) {
         self.coordinator = coordinator
         self.permissionManager = coordinator.permissionManager
         self.inputSourceManager = coordinator.inputSourceManager
+        self.onOpenOnboarding = onOpenOnboarding
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            SettingsSidebar(
-                coordinator: coordinator,
-                permissionManager: permissionManager,
-                inputSourceManager: inputSourceManager,
-                selection: $selection
-            )
-            .frame(width: 178)
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.07))
-                .frame(width: 1)
+        ZStack {
+            FrostedWindowBackground()
                 .ignoresSafeArea()
 
-            ZStack {
-                Color(nsColor: .windowBackgroundColor)
+            HStack(spacing: 0) {
+                SettingsSidebar(
+                    coordinator: coordinator,
+                    permissionManager: permissionManager,
+                    inputSourceManager: inputSourceManager,
+                    selection: $selection
+                )
+                .frame(width: 182)
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(width: 0.75)
                     .ignoresSafeArea()
 
                 Group {
@@ -79,14 +82,18 @@ public struct SettingsView: View {
                     case .appearance:
                         AppearanceSettingsPane(coordinator: coordinator, inputSourceManager: inputSourceManager)
                     case .general:
-                        GeneralSettingsPane(coordinator: coordinator, permissionManager: permissionManager)
+                        GeneralSettingsPane(
+                            coordinator: coordinator,
+                            permissionManager: permissionManager,
+                            onOpenOnboarding: onOpenOnboarding
+                        )
                     }
                 }
                 .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 640, minHeight: 460)
+        .frame(minWidth: 660, minHeight: 480)
         .onAppear {
             permissionManager.refreshStatus()
         }
@@ -213,7 +220,11 @@ private struct SettingsSidebar: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 14)
         }
-        .background(VisualEffectMaterialView(material: .sidebar, blendingMode: .behindWindow).ignoresSafeArea())
+        .background(
+            VisualEffectMaterialView(material: .sidebar, blendingMode: .behindWindow, state: .active)
+                .overlay(Color.black.opacity(0.06))
+                .ignoresSafeArea()
+        )
     }
 
     private func badgeCount(for section: SettingsSection) -> Int? {
@@ -277,11 +288,18 @@ private struct SidebarNavRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(
                         isSelected
-                            ? Color.accentColor.opacity(0.14)
-                            : (isHovered ? Color.primary.opacity(0.045) : .clear)
+                            ? Color.white.opacity(0.14)
+                            : (isHovered ? Color.white.opacity(0.06) : .clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(
+                                isSelected ? Color.white.opacity(0.20) : .clear,
+                                lineWidth: 0.75
+                            )
                     )
             )
         }
@@ -377,15 +395,15 @@ private struct AppsSettingsPane: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color(nsColor: .controlBackgroundColor))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.ultraThinMaterial)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
                 )
             }
 
@@ -1154,7 +1172,7 @@ private struct AppearanceSettingsPane: View {
 
 // MARK: - Notch Style Selector Chip
 
-private struct NotchStyleOptionChip: View {
+struct NotchStyleOptionChip: View {
     let style: NotchHUDStyle
     let isSelected: Bool
     let action: () -> Void
@@ -1401,7 +1419,7 @@ private struct NotchStyleMiniSchematic: View {
     }
 }
 
-private struct OpenBottomNotchEdgeShape: Shape {
+struct OpenBottomNotchEdgeShape: Shape {
     let bottomRadius: CGFloat
     let sideHeight: CGFloat
 
@@ -1426,7 +1444,7 @@ private struct OpenBottomNotchEdgeShape: Shape {
 
 // MARK: - Live Notch Preview
 
-private struct NotchLivePreviewCard: View {
+struct NotchLivePreviewCard: View {
     let settings: NotchHUDSettings
     let descriptor: InputSourceDescriptor?
     let availableSources: [InputSourceDescriptor]
@@ -1879,6 +1897,7 @@ private struct NotchLivePreviewCard: View {
 private struct GeneralSettingsPane: View {
     @ObservedObject var coordinator: SwitchCoordinator
     @ObservedObject var permissionManager: PermissionManager
+    var onOpenOnboarding: (() -> Void)? = nil
     @State private var showAdvanced = false
     @State private var diagnosticMessage: String?
     @State private var deepCursorMessage: String?
@@ -2048,6 +2067,54 @@ private struct GeneralSettingsPane: View {
                             .frame(maxWidth: 210)
                         }
                     }
+
+                    InsetDivider()
+
+                    SettingsControlRow(
+                        title: L10n.tr("general.browser_new_tab_label"),
+                        subtitle: browserNewTabDescription
+                    ) {
+                        Picker("", selection: browserNewTabKindBinding) {
+                            Text(L10n.tr("general.browser_new_tab_ignore")).tag(BrowserNewTabKind.ignore)
+                            Text(L10n.tr("general.browser_new_tab_fixed")).tag(BrowserNewTabKind.fixed)
+                        }
+                        .labelsHidden()
+                        .frame(width: 155)
+                    }
+
+                    if case .fixed(let id) = coordinator.config.browserNewTabStrategy {
+                        InsetDivider()
+
+                        SettingsControlRow(title: L10n.tr("general.browser_new_tab_source")) {
+                            Picker(
+                                "",
+                                selection: Binding(
+                                    get: { id },
+                                    set: { coordinator.updateBrowserNewTabStrategy(.fixed(inputSourceID: $0)) }
+                                )
+                            ) {
+                                ForEach(coordinator.inputSourceManager.availableInputSources) { source in
+                                    Text("[\(source.shortBadge)] \(source.localizedName)").tag(source.id)
+                                }
+                                if !coordinator.inputSourceManager.availableInputSources.contains(where: { $0.id == id }) {
+                                    Text(L10n.tr("apps.missing_source", id)).tag(id)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: 210)
+                        }
+                    }
+
+                    InsetDivider()
+
+                    SettingsToggleRow(
+                        title: L10n.tr("general.ui_auto_detect_toggle"),
+                        subtitle: L10n.tr("general.ui_auto_detect_desc"),
+                        isOn: Binding(
+                            get: { coordinator.config.uiContentAutoDetectEnabled },
+                            set: { coordinator.setUIContentAutoDetectEnabled($0) }
+                        )
+                    )
                 }
 
                 // Group 3: Document Intelligence
@@ -2259,6 +2326,13 @@ private struct GeneralSettingsPane: View {
                                     }
                                 }
                                 .controlSize(.small)
+
+                                if let onOpenOnboarding {
+                                    Button(L10n.tr("general.rerun_onboarding")) {
+                                        onOpenOnboarding()
+                                    }
+                                    .controlSize(.small)
+                                }
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
@@ -2313,6 +2387,40 @@ private struct GeneralSettingsPane: View {
         case .fixed: return L10n.tr("fallback.fixed_desc")
         case .rememberLast: return L10n.tr("fallback.remember_last_desc")
         }
+    }
+
+    private var browserNewTabDescription: String {
+        switch coordinator.config.browserNewTabStrategy {
+        case .ignore: return L10n.tr("general.browser_new_tab_ignore_desc")
+        case .fixed: return L10n.tr("general.browser_new_tab_fixed_desc")
+        }
+    }
+
+    private enum BrowserNewTabKind: Hashable {
+        case ignore
+        case fixed
+    }
+
+    private var browserNewTabKindBinding: Binding<BrowserNewTabKind> {
+        Binding(
+            get: {
+                switch coordinator.config.browserNewTabStrategy {
+                case .ignore: return .ignore
+                case .fixed: return .fixed
+                }
+            },
+            set: { kind in
+                switch kind {
+                case .ignore:
+                    coordinator.updateBrowserNewTabStrategy(.ignore)
+                case .fixed:
+                    let defaultID = coordinator.inputSourceManager.currentInputSource?.id
+                        ?? coordinator.inputSourceManager.availableInputSources.first?.id
+                        ?? "com.apple.keylayout.ABC"
+                    coordinator.updateBrowserNewTabStrategy(.fixed(inputSourceID: defaultID))
+                }
+            }
+        )
     }
 
     private enum FallbackKind: Hashable {
@@ -2592,7 +2700,45 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-private struct SettingsCard<Content: View>: View {
+struct FrostedWindowBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            VisualEffectMaterialView(
+                material: .hudWindow,
+                blendingMode: .behindWindow,
+                state: .active
+            )
+
+            // Subtle adaptive atmospheric tint reminiscent of Apple Weather (zero asset bloat)
+            if colorScheme == .dark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.09, green: 0.14, blue: 0.24).opacity(0.38),
+                        Color(red: 0.06, green: 0.10, blue: 0.18).opacity(0.26),
+                        Color(red: 0.05, green: 0.08, blue: 0.14).opacity(0.34)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.86, green: 0.92, blue: 0.99).opacity(0.34),
+                        Color(red: 0.92, green: 0.96, blue: 1.00).opacity(0.22),
+                        Color(red: 0.88, green: 0.92, blue: 0.98).opacity(0.28)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        }
+    }
+}
+
+struct SettingsCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     let padding: CGFloat
     @ViewBuilder let content: () -> Content
 
@@ -2602,21 +2748,42 @@ private struct SettingsCard<Content: View>: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.055)
+                            : Color.white.opacity(0.42)
+                    )
+                }
             )
+            .clipShape(shape)
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.primary.opacity(0.075), lineWidth: 0.75)
+                shape.stroke(
+                    LinearGradient(
+                        colors: colorScheme == .dark
+                            ? [Color.white.opacity(0.22), Color.white.opacity(0.06)]
+                            : [Color.white.opacity(0.78), Color.white.opacity(0.26)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
+            )
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
+                radius: 8,
+                y: 3
             )
     }
 }
 
-private struct SettingsToggleRow: View {
+struct SettingsToggleRow: View {
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
@@ -2644,7 +2811,7 @@ private struct SettingsToggleRow: View {
     }
 }
 
-private struct SettingsControlRow<Control: View>: View {
+struct SettingsControlRow<Control: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder let control: () -> Control
@@ -2669,7 +2836,7 @@ private struct SettingsControlRow<Control: View>: View {
     }
 }
 
-private struct InsetDivider: View {
+struct InsetDivider: View {
     var leading: CGFloat = 14
 
     var body: some View {
@@ -2841,20 +3008,22 @@ private struct ModernStrategyControls: View {
     }
 }
 
-private struct VisualEffectMaterialView: NSViewRepresentable {
+struct VisualEffectMaterialView: NSViewRepresentable {
     let material: NSVisualEffectView.Material
     let blendingMode: NSVisualEffectView.BlendingMode
+    var state: NSVisualEffectView.State = .active
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
-        view.state = .followsWindowActiveState
+        view.state = state
         return view
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         nsView.material = material
         nsView.blendingMode = blendingMode
+        nsView.state = state
     }
 }

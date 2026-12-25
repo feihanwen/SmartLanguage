@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "감지 중 (현재 유지)";
 "diag.bilingual_kept_current" = "다국어 (현재 유지)";
 "diag.ignored" = "무시";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "브라우저 새 탭";
+"general.browser_new_tab_ignore" = "개입 안 함";
+"general.browser_new_tab_ignore_desc" = "새 빈 탭을 열 때 이전 기억으로 바꾸지 않고 현재 입력기를 유지합니다.";
+"general.browser_new_tab_fixed" = "언어 고정";
+"general.browser_new_tab_fixed_desc" = "모든 새 탭을 선택한 입력 소스로 자동 전환합니다.";
+"general.browser_new_tab_source" = "새 탭 입력 소스";
+"general.ui_auto_detect_toggle" = "새 페이지 언어 자동 인식";
+"general.ui_auto_detect_desc" = "처음 여는 사이트나 앱의 언어가 명확하면 자동으로 전환합니다.";
+"general.rerun_onboarding" = "초기 설정 가이드";
+
+/* Onboarding */
+"onboarding.window_title" = "SmartLanguage에 오신 것을 환영합니다";
+"onboarding.header_title" = "빠른 설정";
+"onboarding.header_subtitle" = "4단계로 자동 입력 전환을 설정하세요";
+"onboarding.step_perm" = "권한";
+"onboarding.step_presets" = "프리셋";
+"onboarding.step_notch" = "노치";
+"onboarding.step_general" = "기본값";
+"onboarding.skip" = "건너뛰기";
+"onboarding.back" = "이전";
+"onboarding.next" = "다음";
+"onboarding.finish" = "시작하기";
+"onboarding.perm_title" = "손쉬운 사용 권한 허용";
+"onboarding.perm_desc" = "입력 필드 포커스와 브라우저 URL을 감지해 정확하게 전환합니다.";
+"onboarding.perm_privacy_note" = "모든 처리는 로컬에서만 이루어지며 입력 내용을 저장하거나 전송하지 않습니다.";
+"onboarding.presets_title" = "자주 쓰는 앱 및 웹사이트";
+"onboarding.presets_desc" = "고정 언어를 적용할 앱과 사이트를 선택하세요. 언제든 변경할 수 있습니다.";
+"onboarding.presets_apps_title" = "감지된 앱";
+"onboarding.presets_add_other_app" = "앱 추가…";
+"onboarding.presets_no_detected_apps" = "추천 앱을 찾지 못했습니다.";
+"onboarding.presets_sites_title" = "자주 쓰는 웹사이트";
+"onboarding.notch_title" = "노치 전환 효과";
+"onboarding.notch_desc" = "입력 소스가 바뀔 때 노치 옆에 표시기를 보여줍니다. 미리보기를 눌러 테스트하세요.";
+"onboarding.general_title" = "기본 전환 동작";
+"onboarding.general_desc" = "기억, 새 탭, 자동 인식 규칙을 간단하게 설정합니다.";
+"onboarding.fallback_remember" = "이전 언어 기억";
+"onboarding.fallback_ignore" = "현재 유지";
+"onboarding.launch_at_login_desc" = "macOS 로그인 시 자동으로 실행합니다.";

@@ -1,5 +1,7 @@
+// Identifies open documents in Word, PowerPoint, and Google Docs/Slides/Sheets.
 import Foundation
 
+/// Supported document types that can remember their own language.
 public enum DocumentKind: String, Codable, Equatable, Hashable, Sendable {
     case microsoftWord
     case microsoftPowerPoint
@@ -46,6 +48,7 @@ public enum DocumentKind: String, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Unique info for one open document window or browser tab.
 public struct DocumentIdentity: Equatable, Hashable, Sendable {
     public let kind: DocumentKind
     public let contextKey: String
@@ -71,6 +74,7 @@ public struct DocumentIdentity: Equatable, Hashable, Sendable {
     }
 }
 
+/// Parses Google Docs, Slides, and Sheets URLs into a DocumentIdentity.
 public enum DocumentURLParser {
     private static let browserSuffixes: [String] = [
         " - Google Chrome",
@@ -202,6 +206,7 @@ public enum DocumentURLParser {
     }
 }
 
+/// Parses macOS Word and PowerPoint window info into a DocumentIdentity.
 public enum NativeDocumentIdentityParser {
     public static let wordBundleID = "com.microsoft.Word"
     public static let powerPointBundleID = "com.microsoft.Powerpoint"

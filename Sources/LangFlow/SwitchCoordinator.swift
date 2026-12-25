@@ -1,3 +1,4 @@
+// Main controller that connects app/browser/document monitors, rules, and input source switching.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -191,6 +192,9 @@ public final class SwitchCoordinator: ObservableObject {
             if didURLChange || didDocChange {
                 self.contextMemory.leaveCurrentContext(currentSourceID: self.inputSourceManager.currentInputSource?.id)
                 self.scheduleMemorySaveIfNeeded()
+                if didURLChange {
+                    self.contextMemory.clearNewTabManualOverride(browserBundleID: browser.bundleIdentifier)
+                }
             }
 
             self.currentBrowserURL = normalizedURL
@@ -276,7 +280,25 @@ public final class SwitchCoordinator: ObservableObject {
         }
 
         inputFocusMonitor.onAccessibilityBecameGranted = { [weak self] in
-            self?.reattachMonitorsIfNeeded()
+            guard let self else { return }
+            self.permissionManager.refreshStatus()
+            self.reattachMonitorsIfNeeded()
+        }
+
+        inputFocusMonitor.onAccessibilityRevoked = { [weak self] in
+            guard let self else { return }
+            self.permissionManager.refreshStatus()
+            self.handleAccessibilityRevoked()
+        }
+
+        permissionManager.onPermissionChanged = { [weak self] granted in
+            guard let self else { return }
+            if granted {
+                self.reattachMonitorsIfNeeded()
+            } else {
+                self.handleAccessibilityRevoked()
+            }
+            self.objectWillChange.send()
         }
 
         inputFocusMonitor.onPeekShortcutMatched = { [weak self] keyCode, flags in
@@ -457,6 +479,10 @@ public final class SwitchCoordinator: ObservableObject {
         // Snapshot leaving context ONLY if the visit had real typing/input or manual switch
         contextMemory.leaveCurrentContext(currentSourceID: inputSourceManager.currentInputSource?.id)
         scheduleMemorySaveIfNeeded()
+        if let prevBundleID = frontmostApp?.bundleIdentifier,
+           SupportedBrowser.match(bundleIdentifier: prevBundleID) != nil {
+            contextMemory.clearNewTabManualOverride(browserBundleID: prevBundleID)
+        }
 
         let name = app.localizedName ?? bundleID
         let path = app.bundleURL?.path
@@ -876,10 +902,15 @@ public final class SwitchCoordinator: ObservableObject {
         isBrowser: Bool,
         docIdentity: DocumentIdentity?
     ) -> String? {
-        guard !isPaused, docIdentity == nil else { return nil }
+        guard !isPaused, config.uiContentAutoDetectEnabled, docIdentity == nil else { return nil }
         if isBrowser && config.browserRulesEnabled {
-            // Wait until the browser has an actual non-internal URL/host instead of running UI detection on bare browser app key
-            guard let urlString, !urlString.isEmpty, !Self.isInternalBrowserURL(urlString) else { return nil }
+            // Wait until the browser has an actual non-new-tab, non-internal URL/host instead of running UI detection
+            guard let urlString,
+                  !urlString.isEmpty,
+                  !URLRuleMatcher.isBrowserNewTabURL(urlString),
+                  !URLRuleMatcher.isInternalBrowserURL(urlString) else {
+                return nil
+            }
         }
 
         let probeContext = SwitchContext(
@@ -919,22 +950,6 @@ public final class SwitchCoordinator: ObservableObject {
         }
 
         return probeDecision.contextKey
-    }
-
-    private static func isInternalBrowserURL(_ urlString: String) -> Bool {
-        let lower = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let internalPrefixes = [
-            "chrome://",
-            "edge://",
-            "brave://",
-            "vivaldi://",
-            "opera://",
-            "arc://",
-            "about:",
-            "safari-resource://",
-            "chrome-extension://"
-        ]
-        return internalPrefixes.contains { lower.hasPrefix($0) }
     }
 
     private func triggerUIContentPreheatIfNeeded(
@@ -1228,6 +1243,30 @@ public final class SwitchCoordinator: ObservableObject {
         inputFocusMonitor.resetSession()
     }
 
+    public func updateBrowserNewTabStrategy(_ strategy: BrowserNewTabStrategy) {
+        config.browserNewTabStrategy = strategy
+        contextMemory.clearAllNewTabManualOverrides()
+        persist()
+        updateActiveContextKey()
+        inputFocusMonitor.resetSession()
+    }
+
+    public func setUIContentAutoDetectEnabled(_ enabled: Bool) {
+        config.uiContentAutoDetectEnabled = enabled
+        if !enabled {
+            uiDetectionCache.invalidateAll()
+        }
+        persist()
+        updateActiveContextKey()
+        inputFocusMonitor.resetSession()
+    }
+
+    public func completeOnboarding() {
+        guard !config.hasCompletedOnboarding else { return }
+        config.hasCompletedOnboarding = true
+        persist()
+    }
+
     public func setCJKWorkaroundEnabled(_ enabled: Bool) {
         config.cjkWorkaroundEnabled = enabled
         persist()
@@ -1465,6 +1504,14 @@ public final class SwitchCoordinator: ObservableObject {
             return
         }
         browserMonitor.refreshNow()
+    }
+
+    private func handleAccessibilityRevoked() {
+        Self.logger.warning("Accessibility permission revoked; detaching all monitors immediately")
+        inputFocusMonitor.stopAllMonitors()
+        browserMonitor.detach()
+        documentWindowMonitor.detach()
+        objectWillChange.send()
     }
 
     public func reattachMonitorsIfNeeded() {

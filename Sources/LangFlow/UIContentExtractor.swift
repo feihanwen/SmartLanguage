@@ -1,3 +1,4 @@
+// Reads visible text from app windows or web pages in the background using Accessibility.
 import ApplicationServices
 import Foundation
 import LangFlowCore

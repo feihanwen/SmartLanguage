@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "Rilevamento (mantenuto)";
 "diag.bilingual_kept_current" = "Bilingue (mantenuto)";
 "diag.ignored" = "Ignorato";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Nuova scheda";
+"general.browser_new_tab_ignore" = "Non intervenire";
+"general.browser_new_tab_ignore_desc" = "Mantiene la lingua attuale sulle nuove schede vuote senza usare la memoria.";
+"general.browser_new_tab_fixed" = "Lingua fissa";
+"general.browser_new_tab_fixed_desc" = "Passa automaticamente tutte le nuove schede alla sorgente scelta.";
+"general.browser_new_tab_source" = "Sorgente nuova scheda";
+"general.ui_auto_detect_toggle" = "Rileva lingua nuove pagine";
+"general.ui_auto_detect_desc" = "Alla prima visita di un sito o app, cambia se il testo è chiaramente in una lingua.";
+"general.rerun_onboarding" = "Guida iniziale";
+
+/* Onboarding */
+"onboarding.window_title" = "Benvenuto in SmartLanguage";
+"onboarding.header_title" = "Configurazione rapida";
+"onboarding.header_subtitle" = "4 semplici passaggi per personalizzare lo switch";
+"onboarding.step_perm" = "Permessi";
+"onboarding.step_presets" = "Preset";
+"onboarding.step_notch" = "Notch";
+"onboarding.step_general" = "Predefiniti";
+"onboarding.skip" = "Salta";
+"onboarding.back" = "Indietro";
+"onboarding.next" = "Avanti";
+"onboarding.finish" = "Inizia";
+"onboarding.perm_title" = "Abilita Accessibilità";
+"onboarding.perm_desc" = "Necessario per rilevare i campi di testo e gli URL del browser.";
+"onboarding.perm_privacy_note" = "Elaborato al 100% in locale. Nessun tasto viene registrato o inviato.";
+"onboarding.presets_title" = "App e siti predefiniti";
+"onboarding.presets_desc" = "Scegli app e siti con lingua fissa. Modificabile in qualsiasi momento.";
+"onboarding.presets_apps_title" = "App rilevate";
+"onboarding.presets_add_other_app" = "Aggiungi app…";
+"onboarding.presets_no_detected_apps" = "Nessuna app consigliata trovata.";
+"onboarding.presets_sites_title" = "Siti comuni";
+"onboarding.notch_title" = "Effetto notch";
+"onboarding.notch_desc" = "Mostra un indicatore vicino al notch quando cambia lingua.";
+"onboarding.general_title" = "Comportamento generale";
+"onboarding.general_desc" = "Configura memoria, nuove schede e rilevamento automatico.";
+"onboarding.fallback_remember" = "Ricorda ultima";
+"onboarding.fallback_ignore" = "Mantieni attuale";
+"onboarding.launch_at_login_desc" = "Avvia automaticamente SmartLanguage al login.";

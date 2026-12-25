@@ -209,3 +209,43 @@
 "diag.detecting_kept_current" = "Detecting (kept current)";
 "diag.bilingual_kept_current" = "Bilingual (kept current)";
 "diag.ignored" = "Ignored";
+
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Browser New Tab";
+"general.browser_new_tab_ignore" = "Do Not Intervene";
+"general.browser_new_tab_ignore_desc" = "Keeps your current language on blank new tabs without touching memory.";
+"general.browser_new_tab_fixed" = "Fixed Language";
+"general.browser_new_tab_fixed_desc" = "Always switches brand-new browser tabs to your chosen input source.";
+"general.browser_new_tab_source" = "New Tab Input Source";
+"general.ui_auto_detect_toggle" = "Auto-Detect New Page Language";
+"general.ui_auto_detect_desc" = "On first visit to an unremembered site or app, switches if its text is clearly one language.";
+"general.rerun_onboarding" = "Setup Guide";
+
+/* Onboarding */
+"onboarding.window_title" = "Welcome to SmartLanguage";
+"onboarding.header_title" = "Quick Setup";
+"onboarding.header_subtitle" = "4 simple steps to personalize your input switching";
+"onboarding.step_perm" = "Permission";
+"onboarding.step_presets" = "Presets";
+"onboarding.step_notch" = "Notch";
+"onboarding.step_general" = "Defaults";
+"onboarding.skip" = "Skip";
+"onboarding.back" = "Back";
+"onboarding.next" = "Next";
+"onboarding.finish" = "Get Started";
+"onboarding.perm_title" = "Enable Accessibility";
+"onboarding.perm_desc" = "SmartLanguage uses Accessibility to detect active input fields and read browser URLs for accurate switching.";
+"onboarding.perm_privacy_note" = "Processed 100% locally. No keystrokes are ever recorded or uploaded.";
+"onboarding.presets_title" = "Preset Apps & Websites";
+"onboarding.presets_desc" = "Pick the apps and sites you always want in a fixed language. You can change these anytime.";
+"onboarding.presets_apps_title" = "Detected Common Apps";
+"onboarding.presets_add_other_app" = "Add App…";
+"onboarding.presets_no_detected_apps" = "No preset apps found. Click Add App… to pick one.";
+"onboarding.presets_sites_title" = "Common Websites";
+"onboarding.notch_title" = "Notch Switch Effect";
+"onboarding.notch_desc" = "Show a subtle indicator beside the notch whenever your language changes. Click the preview to test.";
+"onboarding.general_title" = "General Behavior";
+"onboarding.general_desc" = "Choose how SmartLanguage handles new apps, new browser tabs, and first-time webpages.";
+"onboarding.fallback_remember" = "Remember Last";
+"onboarding.fallback_ignore" = "Keep Current";
+"onboarding.launch_at_login_desc" = "Start SmartLanguage automatically when you log in.";

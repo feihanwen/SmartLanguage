@@ -1,3 +1,4 @@
+// Hides or restores macOS built-in cursor language bubble and menu bar input icon.
 import CoreFoundation
 import Darwin
 import Foundation

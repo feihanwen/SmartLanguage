@@ -1,7 +1,8 @@
+// Creates short 1-2 letter badges (like EN, 中, あ) for each keyboard input source.
 import Foundation
 
 public enum BadgeFormatter {
-    /// Generates a concise 1–2 character menu bar / HUD badge for ANY macOS keyboard layout or input method.
+    /// Returns a short badge label for any macOS keyboard layout or input method.
     public static func shortBadge(id: String, localizedName: String, languages: [String] = []) -> String {
         let lowerID = id.lowercased()
         let lowerName = localizedName.lowercased()

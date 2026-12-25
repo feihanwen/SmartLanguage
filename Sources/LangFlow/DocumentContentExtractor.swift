@@ -1,3 +1,4 @@
+// Reads sample text from Word, PowerPoint, and Google Docs/Slides to detect document language.
 import AppKit
 import ApplicationServices
 import Carbon
@@ -5,6 +6,7 @@ import Foundation
 import LangFlowCore
 import os
 
+/// Where the extracted document text came from.
 public enum ExtractionSource: String, Sendable {
     case wordAppleScript
     case powerPointAppleScript

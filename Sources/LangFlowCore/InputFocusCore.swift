@@ -1,6 +1,8 @@
+// Core logic for classifying text boxes, tracking input focus, and remembering last used languages.
 import CoreGraphics
 import Foundation
 
+/// Accessibility properties read from a focused UI element.
 public struct AXElementAttributes: Equatable, Sendable {
     public let role: String?
     public let subrole: String?
@@ -35,6 +37,7 @@ public struct AXElementAttributes: Equatable, Sendable {
     }
 }
 
+/// Checks whether a UI element is an editable text box and whether a key is printable.
 public enum InputElementClassifier {
     private static let directInputRoles: Set<String> = [
         "AXTextField",
@@ -316,6 +319,7 @@ public enum KeyboardTriggerAction: Equatable, Sendable {
     case interceptAndSwitch
 }
 
+/// Tracks clicks, focus changes, and key presses to decide when to switch input source.
 public struct InputFocusStateMachine: Equatable, Sendable {
     public let activationGraceWindow: TimeInterval
     public let contextChangeGraceWindow: TimeInterval
@@ -491,6 +495,7 @@ public struct InputFocusStateMachine: Equatable, Sendable {
     }
 }
 
+/// Remembers the last used input source per app, website, or document with a size limit.
 public struct BoundedContextMemory: Equatable, Sendable {
     public struct MemoryEntry: Equatable, Sendable {
         public var inputSourceID: String
@@ -535,7 +540,7 @@ public struct BoundedContextMemory: Equatable, Sendable {
 
         for key in persistedAppEntries.keys.sorted() {
             guard let sourceID = persistedAppEntries[key], !key.isEmpty, !sourceID.isEmpty else { continue }
-            if Self.isEphemeralDomainKey(key) || Self.isEphemeralDocumentKey(key) {
+            if Self.isEphemeralDomainKey(key) || Self.isEphemeralDocumentKey(key) || Self.isNewTabKey(key) {
                 continue
             }
             accessCounter &+= 1
@@ -559,6 +564,10 @@ public struct BoundedContextMemory: Equatable, Sendable {
 
     public static func isEphemeralDocumentKey(_ key: String) -> Bool {
         key.hasPrefix("doc-ephemeral:")
+    }
+
+    public static func isNewTabKey(_ key: String) -> Bool {
+        key.hasPrefix("newtab:")
     }
 
     public func inputSourceID(for key: String) -> String? {
@@ -636,10 +645,16 @@ public struct BoundedContextMemory: Equatable, Sendable {
         manualOverrides.removeValue(forKey: key)
     }
 
+    public mutating func clearNewTabManualOverride(browserBundleID: String) {
+        manualOverrides.removeValue(forKey: RuleResolver.newTabContextKey(browserBundleID: browserBundleID))
+    }
+
     public mutating func clearManualOverrides(forBundleID bundleID: String) {
         let appKey = RuleResolver.appContextKey(bundleIdentifier: bundleID)
         let domainPrefix = "domain:\(bundleID):"
+        let newTabKey = RuleResolver.newTabContextKey(browserBundleID: bundleID)
         manualOverrides.removeValue(forKey: appKey)
+        manualOverrides.removeValue(forKey: newTabKey)
         manualOverrides = manualOverrides.filter { !$0.key.hasPrefix(domainPrefix) }
     }
 
@@ -647,9 +662,15 @@ public struct BoundedContextMemory: Equatable, Sendable {
         manualOverrides = manualOverrides.filter { !$0.key.hasPrefix("url:") }
     }
 
+    public mutating func clearAllNewTabManualOverrides() {
+        manualOverrides = manualOverrides.filter { !$0.key.hasPrefix("newtab:") }
+    }
+
     public mutating func clearBrowserDomains(browserBundleID: String) {
         let prefix = "domain:\(browserBundleID):"
+        let newTabKey = RuleResolver.newTabContextKey(browserBundleID: browserBundleID)
         domainEntries = domainEntries.filter { !$0.key.hasPrefix(prefix) }
+        manualOverrides.removeValue(forKey: newTabKey)
         manualOverrides = manualOverrides.filter { !$0.key.hasPrefix(prefix) }
     }
 
@@ -712,6 +733,8 @@ public struct BoundedContextMemory: Equatable, Sendable {
     }
 
     private mutating func setValue(_ sourceID: String, forKey key: String) {
+        // New-tab contexts are never stored in long-lived or ephemeral memory; only manualOverrides may hold them temporarily.
+        guard !Self.isNewTabKey(key) else { return }
         accessCounter &+= 1
         if Self.isEphemeralDomainKey(key) {
             domainEntries[key] = MemoryEntry(inputSourceID: sourceID, lastUsedOrder: accessCounter)

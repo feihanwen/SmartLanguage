@@ -1,3 +1,4 @@
+// Captures global keyboard events to switch input sources before the first key is typed.
 import ApplicationServices
 import Carbon
 import Foundation
@@ -18,6 +19,7 @@ public final class KeyboardTriggerTap {
     public var onBrowserCloseShortcutDetected: (() -> Void)?
     public var onPotentialManualSwitchKey: (() -> Void)?
     public var onPeekShortcutMatched: ((_ keyCode: UInt16, _ flags: CGEventFlags) -> Bool)?
+    public var onAccessibilityRevoked: (() -> Void)?
     public var suppressPeekShortcut: Bool = false
 
     private static let logger = Logger(subsystem: "com.langflow.app", category: "keytap")
@@ -150,7 +152,30 @@ public final class KeyboardTriggerTap {
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> SendableCGEventBox? {
+        // Critical fail-safe: if Accessibility permission is revoked at runtime,
+        // NEVER swallow keystrokes or attempt CGEvent.post replay (which macOS silently drops).
+        // Pass the original event straight through and tear down the tap immediately.
+        guard AXIsProcessTrusted() else {
+            isBuffering = false
+            bufferedEvents.removeAll(keepingCapacity: false)
+            if let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: false)
+            }
+            Task { @MainActor [weak self] in
+                self?.stop()
+                self?.onAccessibilityRevoked?()
+            }
+            return SendableCGEventBox(event: event)
+        }
+
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            guard AXIsProcessTrusted() else {
+                Task { @MainActor [weak self] in
+                    self?.stop()
+                    self?.onAccessibilityRevoked?()
+                }
+                return SendableCGEventBox(event: event)
+            }
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
@@ -266,7 +291,7 @@ public final class KeyboardTriggerTap {
         bufferedEvents.removeAll(keepingCapacity: true)
         isBuffering = false
 
-        guard !eventsToReplay.isEmpty else { return }
+        guard !eventsToReplay.isEmpty, AXIsProcessTrusted() else { return }
         for item in eventsToReplay {
             guard let synthetic = CGEvent(
                 keyboardEventSource: nil,

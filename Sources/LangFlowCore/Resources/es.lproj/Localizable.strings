@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "Detectando (sin cambios)";
 "diag.bilingual_kept_current" = "Bilingüe (sin cambios)";
 "diag.ignored" = "Ignorado";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Nueva pestaña";
+"general.browser_new_tab_ignore" = "No intervenir";
+"general.browser_new_tab_ignore_desc" = "Mantiene el idioma actual en pestañas nuevas vacías sin usar la memoria.";
+"general.browser_new_tab_fixed" = "Idioma fijo";
+"general.browser_new_tab_fixed_desc" = "Cambia todas las pestañas nuevas a la fuente elegida.";
+"general.browser_new_tab_source" = "Fuente para nueva pestaña";
+"general.ui_auto_detect_toggle" = "Detectar idioma de nuevas páginas";
+"general.ui_auto_detect_desc" = "Al abrir por primera vez un sitio o app, cambia si el texto es claramente de un idioma.";
+"general.rerun_onboarding" = "Guía inicial";
+
+/* Onboarding */
+"onboarding.window_title" = "Bienvenido a SmartLanguage";
+"onboarding.header_title" = "Configuración rápida";
+"onboarding.header_subtitle" = "4 sencillos pasos para personalizar el cambio";
+"onboarding.step_perm" = "Permiso";
+"onboarding.step_presets" = "Ajustes";
+"onboarding.step_notch" = "Notch";
+"onboarding.step_general" = "General";
+"onboarding.skip" = "Omitir";
+"onboarding.back" = "Atrás";
+"onboarding.next" = "Siguiente";
+"onboarding.finish" = "Comenzar";
+"onboarding.perm_title" = "Activar Accesibilidad";
+"onboarding.perm_desc" = "Permite detectar campos de texto y URLs del navegador con precisión.";
+"onboarding.perm_privacy_note" = "Procesamiento 100 % local. No se registran ni envían pulsaciones.";
+"onboarding.presets_title" = "Apps y sitios predefinidos";
+"onboarding.presets_desc" = "Elige apps y webs con idioma fijo. Puedes editarlos cuando quieras.";
+"onboarding.presets_apps_title" = "Apps detectadas";
+"onboarding.presets_add_other_app" = "Añadir app…";
+"onboarding.presets_no_detected_apps" = "No se encontraron apps sugeridas.";
+"onboarding.presets_sites_title" = "Sitios comunes";
+"onboarding.notch_title" = "Efecto en el notch";
+"onboarding.notch_desc" = "Muestra un indicador junto al notch al cambiar de idioma.";
+"onboarding.general_title" = "Comportamiento general";
+"onboarding.general_desc" = "Define memoria, pestañas nuevas y autodetección.";
+"onboarding.fallback_remember" = "Recordar último";
+"onboarding.fallback_ignore" = "Mantener actual";
+"onboarding.launch_at_login_desc" = "Iniciar SmartLanguage automáticamente al iniciar sesión.";

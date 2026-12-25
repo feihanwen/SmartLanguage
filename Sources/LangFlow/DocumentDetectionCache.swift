@@ -1,6 +1,8 @@
+// Caches document language detection results in memory to avoid repeating slow scans.
 import Foundation
 import LangFlowCore
 
+/// One saved document language check result.
 public struct CachedDocumentDetection: Equatable, Sendable {
     public let contextKey: String
     public let outcome: DocumentLanguageOutcome
@@ -26,6 +28,7 @@ public struct CachedDocumentDetection: Equatable, Sendable {
     }
 }
 
+/// Keeps recent document detection results and prevents duplicate background checks.
 @MainActor
 public final class DocumentDetectionCache {
     private let extractor: DocumentContentExtractor

@@ -1869,3 +1869,242 @@ struct LocalizationTests {
         #expect(store.load().appLanguage == .system)
     }
 }
+
+@Suite("Browser New Tab & Onboarding Defaults")
+struct BrowserNewTabAndOnboardingTests {
+    @Test("Identifies browser new-tab and internal URLs accurately")
+    func detectsNewTabAndInternalURLs() {
+        let newTabSamples: [String?] = [
+            nil,
+            "",
+            "   ",
+            "about:blank",
+            "about:newtab",
+            "about:home",
+            "about:startpage",
+            "chrome://newtab",
+            "chrome://newtab/",
+            "chrome://new-tab-page",
+            "chrome://new-tab-page-third-party/",
+            "chrome://newtab?foo=bar",
+            "edge://newtab/",
+            "brave://newtab",
+            "vivaldi://newtab",
+            "chrome://vivaldi-webui/startpage/",
+            "opera://startpage",
+            "arc://newtab",
+            "favorites://",
+            "topsites://"
+        ]
+        for sample in newTabSamples {
+            #expect(URLRuleMatcher.isBrowserNewTabURL(sample), "Expected new-tab match for \(String(describing: sample))")
+        }
+
+        let normalWebSamples = [
+            "https://google.com",
+            "https://www.github.com/newtab",
+            "https://example.com/about:blank",
+            "https://zhihu.com/question/123"
+        ]
+        for sample in normalWebSamples {
+            #expect(!URLRuleMatcher.isBrowserNewTabURL(sample), "Did not expect new-tab match for \(sample)")
+            #expect(!URLRuleMatcher.isInternalBrowserURL(sample))
+        }
+
+        #expect(URLRuleMatcher.isInternalBrowserURL("chrome://settings/languages"))
+        #expect(URLRuleMatcher.isInternalBrowserURL("edge://extensions"))
+        #expect(URLRuleMatcher.isInternalBrowserURL("about:preferences"))
+    }
+
+    @Test("Default new-tab strategy does not intervene, read memory, or auto-detect UI language")
+    func newTabIgnorePolicy() {
+        let chromeID = "com.google.Chrome"
+        let config = AppConfig(
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true,
+            browserNewTabStrategy: .ignore,
+            uiContentAutoDetectEnabled: true
+        )
+        let memory = [
+            RuleResolver.appContextKey(bundleIdentifier: chromeID): "zh",
+            RuleResolver.ephemeralDomainContextKey(browserBundleID: chromeID, host: "newtab"): "zh"
+        ]
+
+        let newTabCtx = SwitchContext(
+            bundleIdentifier: chromeID,
+            urlString: "chrome://newtab/",
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: "en"
+        )
+        let decision = RuleResolver.resolve(context: newTabCtx, config: config, memory: memory, isPaused: false)
+        #expect(decision.targetInputSourceID == nil)
+        #expect(decision.contextKey.isEmpty)
+        #expect(decision.origin == .ignored)
+
+        let emptySafariCtx = SwitchContext(
+            bundleIdentifier: "com.apple.Safari",
+            urlString: nil,
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: "en"
+        )
+        let safariDecision = RuleResolver.resolve(
+            context: emptySafariCtx,
+            config: config,
+            memory: [RuleResolver.appContextKey(bundleIdentifier: "com.apple.Safari"): "zh"],
+            isPaused: false
+        )
+        #expect(safariDecision.targetInputSourceID == nil)
+        #expect(safariDecision.origin == .ignored)
+    }
+
+    @Test("Fixed new-tab strategy switches, supports temporary manual override, and resets on clear")
+    func newTabFixedPolicyAndOverride() {
+        let chromeID = "com.google.Chrome"
+        let config = AppConfig(
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true,
+            browserNewTabStrategy: .fixed(inputSourceID: "en")
+        )
+        let ntKey = RuleResolver.newTabContextKey(browserBundleID: chromeID)
+        let ctx = SwitchContext(bundleIdentifier: chromeID, urlString: "chrome://newtab/", isSupportedBrowser: true)
+
+        let baseDecision = RuleResolver.resolve(context: ctx, config: config, memory: [:], isPaused: false)
+        #expect(baseDecision.targetInputSourceID == "en")
+        #expect(baseDecision.contextKey == ntKey)
+        #expect(baseDecision.origin == .browserNewTab)
+
+        var mem = BoundedContextMemory()
+        mem.enterContext(ntKey)
+        mem.recordManualSwitch(sourceID: "zh")
+        #expect(mem.inputSourceID(for: ntKey) == nil)
+        #expect(mem.exportPersistedAppMemory()[ntKey] == nil)
+
+        let overridden = RuleResolver.resolve(
+            context: ctx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(overridden.targetInputSourceID == "zh")
+        #expect(overridden.origin == .manualOverride(ntKey))
+
+        mem.clearNewTabManualOverride(browserBundleID: chromeID)
+        let resetDecision = RuleResolver.resolve(
+            context: ctx,
+            config: config,
+            memory: mem.lookupDictionary,
+            manualOverrides: mem.manualOverrides,
+            isPaused: false
+        )
+        #expect(resetDecision.targetInputSourceID == "en")
+        #expect(resetDecision.origin == .browserNewTab)
+    }
+
+    @Test("Real webpage memory still restores after navigating away from a new tab")
+    func realWebpageMemoryRestores() {
+        let chromeID = "com.google.Chrome"
+        let config = AppConfig(
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true,
+            browserNewTabStrategy: .ignore
+        )
+        var mem = BoundedContextMemory()
+        let zhihuKey = RuleResolver.ephemeralDomainContextKey(browserBundleID: chromeID, host: "zhihu.com")
+        mem.enterContext(zhihuKey)
+        mem.confirmInputInteraction(effectiveSourceID: "zh")
+
+        let zhihuCtx = SwitchContext(
+            bundleIdentifier: chromeID,
+            urlString: "https://www.zhihu.com/question/42",
+            isSupportedBrowser: true
+        )
+        let decision = RuleResolver.resolve(context: zhihuCtx, config: config, memory: mem.lookupDictionary, isPaused: false)
+        #expect(decision.targetInputSourceID == "zh")
+        #expect(decision.contextKey == zhihuKey)
+
+        let internalCtx = SwitchContext(
+            bundleIdentifier: chromeID,
+            urlString: "chrome://settings/languages",
+            isSupportedBrowser: true
+        )
+        let internalDecision = RuleResolver.resolve(context: internalCtx, config: config, memory: mem.lookupDictionary, isPaused: false)
+        #expect(internalDecision.targetInputSourceID == nil)
+        #expect(internalDecision.contextKey.isEmpty)
+        #expect(internalDecision.origin == .ignored)
+    }
+
+    @Test("Disabling uiContentAutoDetectEnabled suppresses first-open UI detection")
+    func uiAutoDetectToggle() {
+        let config = AppConfig(
+            fallbackStrategy: .rememberLast,
+            browserRulesEnabled: true,
+            uiContentAutoDetectEnabled: false
+        )
+        let ctx = SwitchContext(
+            bundleIdentifier: "com.google.Chrome",
+            urlString: "https://example.com",
+            isSupportedBrowser: true,
+            detectedUIInputSourceID: "zh"
+        )
+        let decision = RuleResolver.resolve(context: ctx, config: config, memory: [:], isPaused: false)
+        #expect(decision.targetInputSourceID == nil)
+        #expect(decision.origin == .fallback)
+    }
+
+    @Test("AppConfig defaults and backward-compatible decoding for upgrading users")
+    func configDefaultsAndLegacyDecoding() throws {
+        // Fresh user config (no file on disk)
+        let fresh = AppConfig.default
+        #expect(fresh.browserNewTabStrategy == .ignore)
+        #expect(fresh.uiContentAutoDetectEnabled == true)
+        #expect(fresh.hasCompletedOnboarding == false)
+
+        // Legacy config.json missing the new keys should skip onboarding automatically
+        let legacyJSON = #"{"version": 2, "appRules": [], "urlRules": []}"#
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.browserNewTabStrategy == .ignore)
+        #expect(decoded.uiContentAutoDetectEnabled == true)
+        #expect(decoded.hasCompletedOnboarding == true)
+
+        // Round-trip fixed new-tab strategy
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = RuleStore(configURL: tempDir.appendingPathComponent("config.json"))
+        #expect(!store.hasExistingConfig)
+
+        let custom = AppConfig(
+            browserNewTabStrategy: .fixed(inputSourceID: "com.apple.keylayout.ABC"),
+            uiContentAutoDetectEnabled: false,
+            hasCompletedOnboarding: true
+        )
+        #expect(store.save(custom))
+        #expect(store.hasExistingConfig)
+        let reloaded = store.load()
+        #expect(reloaded.browserNewTabStrategy == .fixed(inputSourceID: "com.apple.keylayout.ABC"))
+        #expect(reloaded.uiContentAutoDetectEnabled == false)
+        #expect(reloaded.hasCompletedOnboarding == true)
+    }
+
+    @Test("New localization keys exist across all 11 languages")
+    func newLocalizationKeysPresent() {
+        let previous = L10n.currentLanguage
+        defer { L10n.setLanguage(previous) }
+
+        let keys = [
+            "general.browser_new_tab_label",
+            "general.browser_new_tab_ignore",
+            "general.browser_new_tab_fixed",
+            "general.ui_auto_detect_toggle",
+            "onboarding.window_title",
+            "onboarding.finish"
+        ]
+        for lang in AppLanguage.concreteLanguages {
+            L10n.setLanguage(lang)
+            for key in keys {
+                #expect(L10n.tr(key) != key, "Missing localization key \(key) for \(lang.rawValue)")
+            }
+        }
+    }
+}

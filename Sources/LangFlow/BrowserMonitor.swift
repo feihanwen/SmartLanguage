@@ -1,3 +1,4 @@
+// Watches supported browsers to read the active tab URL via Accessibility or AppleScript.
 import AppKit
 import ApplicationServices
 import Carbon
@@ -5,6 +6,7 @@ import Foundation
 import LangFlowCore
 import os
 
+/// Runs cached AppleScripts on a background queue so the UI never freezes.
 private final class CompiledScriptRunner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.langflow.applescript", qos: .userInitiated)
     private var compiledScripts: [String: NSAppleScript] = [:]

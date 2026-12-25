@@ -1,3 +1,4 @@
+// Checks, monitors in real time, and requests macOS Accessibility permissions and lists installed browsers.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -7,18 +8,69 @@ import LangFlowCore
 public final class PermissionManager: ObservableObject {
     @Published public private(set) var isAccessibilityGranted: Bool = false
 
+    /// Invoked whenever Accessibility trust transitions between granted and revoked.
+    public var onPermissionChanged: ((Bool) -> Void)?
+
+    nonisolated(unsafe) private var distributedObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var pollTask: Task<Void, Never>?
+    nonisolated(unsafe) private var delayedRefreshTask: Task<Void, Never>?
+
     public init() {
-        refreshStatus()
+        isAccessibilityGranted = AXIsProcessTrusted()
+        startMonitoring()
+    }
+
+    deinit {
+        if let observer = distributedObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        pollTask?.cancel()
+        delayedRefreshTask?.cancel()
+    }
+
+    private func startMonitoring() {
+        distributedObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.accessibility.api"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refreshStatus()
+                // TCC state may settle shortly after the distributed notification fires
+                self.delayedRefreshTask?.cancel()
+                self.delayedRefreshTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard let self, !Task.isCancelled else { return }
+                    self.refreshStatus()
+                }
+            }
+        }
+
+        pollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.refreshStatus()
+            }
+        }
     }
 
     public func refreshStatus() {
-        isAccessibilityGranted = AXIsProcessTrusted()
+        let granted = AXIsProcessTrusted()
+        if granted != isAccessibilityGranted {
+            isAccessibilityGranted = granted
+            onPermissionChanged?(granted)
+        }
     }
 
     public func requestAccessibilityPrompt() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(options)
-        isAccessibilityGranted = trusted
+        if trusted != isAccessibilityGranted {
+            isAccessibilityGranted = trusted
+            onPermissionChanged?(trusted)
+        }
     }
 
     public func openAccessibilitySettings() {

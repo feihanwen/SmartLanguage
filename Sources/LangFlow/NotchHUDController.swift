@@ -1,3 +1,4 @@
+// Draws and animates the language indicator HUD around the MacBook notch or top bar.
 import AppKit
 import CoreGraphics
 import Foundation
@@ -5,6 +6,7 @@ import LangFlowCore
 import os
 import QuartzCore
 
+/// Borderless overlay panel that stays above other windows without taking keyboard focus.
 private final class NotchOverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }

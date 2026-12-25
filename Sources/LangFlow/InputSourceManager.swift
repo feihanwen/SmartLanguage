@@ -1,7 +1,9 @@
+// Manages macOS keyboard input sources (listing, switching, and watching manual changes).
 import Carbon
 import Foundation
 import LangFlowCore
 
+/// Why an input source switch was requested.
 public enum SwitchReason: Sendable {
     case inputFocus
     case typingKey

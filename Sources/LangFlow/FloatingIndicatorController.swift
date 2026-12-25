@@ -1,8 +1,10 @@
+// Shows a small floating language badge in a chosen corner of the screen.
 import AppKit
 import CoreGraphics
 import Foundation
 import LangFlowCore
 
+/// Non-focusable floating window so it never steals focus from the active app.
 private final class FloatingIndicatorPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }

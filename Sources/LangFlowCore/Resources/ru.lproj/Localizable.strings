@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "Определение (без изменений)";
 "diag.bilingual_kept_current" = "Двуязычный (без изменений)";
 "diag.ignored" = "Игнорировано";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Новая вкладка";
+"general.browser_new_tab_ignore" = "Не вмешиваться";
+"general.browser_new_tab_ignore_desc" = "Сохраняет текущую раскладку на пустой новой вкладке без учёта памяти.";
+"general.browser_new_tab_fixed" = "Фиксированный язык";
+"general.browser_new_tab_fixed_desc" = "Автоматически переключает все новые вкладки на выбранный источник ввода.";
+"general.browser_new_tab_source" = "Раскладка новой вкладки";
+"general.ui_auto_detect_toggle" = "Автоопределение языка страниц";
+"general.ui_auto_detect_desc" = "При первом открытии переключает раскладку, если текст явно на одном языке.";
+"general.rerun_onboarding" = "Мастер настройки";
+
+/* Onboarding */
+"onboarding.window_title" = "Добро пожаловать в SmartLanguage";
+"onboarding.header_title" = "Быстрая настройка";
+"onboarding.header_subtitle" = "4 простых шага для удобного переключения";
+"onboarding.step_perm" = "Доступ";
+"onboarding.step_presets" = "Пресеты";
+"onboarding.step_notch" = "Чёлка";
+"onboarding.step_general" = "Общие";
+"onboarding.skip" = "Пропустить";
+"onboarding.back" = "Назад";
+"onboarding.next" = "Далее";
+"onboarding.finish" = "Начать";
+"onboarding.perm_title" = "Включите Универсальный доступ";
+"onboarding.perm_desc" = "Нужен для определения полей ввода и URL активной вкладки браузера.";
+"onboarding.perm_privacy_note" = "Всё обрабатывается локально. Ввод не записывается и не отправляется.";
+"onboarding.presets_title" = "Приложения и сайты";
+"onboarding.presets_desc" = "Выберите приложения и сайты с фиксированным языком. Можно изменить позже.";
+"onboarding.presets_apps_title" = "Найденные приложения";
+"onboarding.presets_add_other_app" = "Добавить…";
+"onboarding.presets_no_detected_apps" = "Рекомендуемые приложения не найдены.";
+"onboarding.presets_sites_title" = "Популярные сайты";
+"onboarding.notch_title" = "Индикатор у чёлки";
+"onboarding.notch_desc" = "Показывает аккуратный индикатор рядом с чёлкой при смене языка.";
+"onboarding.general_title" = "Общее поведение";
+"onboarding.general_desc" = "Настройте память, новые вкладки и автоопределение.";
+"onboarding.fallback_remember" = "Помнить последний";
+"onboarding.fallback_ignore" = "Оставлять текущий";
+"onboarding.launch_at_login_desc" = "Запускать SmartLanguage автоматически при входе в систему.";

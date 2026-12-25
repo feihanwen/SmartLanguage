@@ -1,12 +1,15 @@
+// Detects the main language of a piece of text and maps it to a keyboard input source.
 import Foundation
 import NaturalLanguage
 
+/// Result of checking what language a document or screen text uses.
 public enum DocumentLanguageOutcome: Equatable, Sendable {
     case detected(languageCode: String, ratio: Double, breakdown: [String: Double])
     case bilingualAmbiguous(breakdown: [String: Double])
     case insufficientText
 }
 
+/// Counts different writing systems (Han, Latin, Kana, etc.) to guess the main language.
 public enum DocumentLanguageAnalyzer {
     private enum ScriptKind: Hashable {
         case han
@@ -397,6 +400,7 @@ public enum DocumentLanguageAnalyzer {
     }
 }
 
+/// Picks the best enabled macOS input source for a detected language code.
 public enum LanguageInputSourceMapper {
     public static func resolveInputSourceID(
         forLanguageCode code: String,

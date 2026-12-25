@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "Erkennung (beibehalten)";
 "diag.bilingual_kept_current" = "Zweisprachig (beibehalten)";
 "diag.ignored" = "Ignoriert";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Neuer Browser-Tab";
+"general.browser_new_tab_ignore" = "Nicht eingreifen";
+"general.browser_new_tab_ignore_desc" = "Behält die aktuelle Sprache bei leeren neuen Tabs bei, ohne den Verlauf zu nutzen.";
+"general.browser_new_tab_fixed" = "Feste Sprache";
+"general.browser_new_tab_fixed_desc" = "Wechselt alle neuen Tabs automatisch zur gewählten Eingabequelle.";
+"general.browser_new_tab_source" = "Eingabequelle für neue Tabs";
+"general.ui_auto_detect_toggle" = "Sprache neuer Seiten erkennen";
+"general.ui_auto_detect_desc" = "Wechselt beim ersten Öffnen automatisch, wenn der Text eindeutig einsprachig ist.";
+"general.rerun_onboarding" = "Einrichtungsassistent";
+
+/* Onboarding */
+"onboarding.window_title" = "Willkommen bei SmartLanguage";
+"onboarding.header_title" = "Schnelleinrichtung";
+"onboarding.header_subtitle" = "4 kurze Schritte für optimalen Sprachwechsel";
+"onboarding.step_perm" = "Berechtigung";
+"onboarding.step_presets" = "Vorlagen";
+"onboarding.step_notch" = "Notch";
+"onboarding.step_general" = "Standards";
+"onboarding.skip" = "Überspringen";
+"onboarding.back" = "Zurück";
+"onboarding.next" = "Weiter";
+"onboarding.finish" = "Loslegen";
+"onboarding.perm_title" = "Bedienungshilfen aktivieren";
+"onboarding.perm_desc" = "Wird benötigt, um Eingabefelder und Browser-URLs präzise zu erkennen.";
+"onboarding.perm_privacy_note" = "100 % lokal. Es werden keine Eingaben gespeichert oder hochgeladen.";
+"onboarding.presets_title" = "Apps & Websites voreinstellen";
+"onboarding.presets_desc" = "Wählen Sie Apps und Seiten mit fester Sprache. Jederzeit änderbar.";
+"onboarding.presets_apps_title" = "Erkannte Apps";
+"onboarding.presets_add_other_app" = "App hinzufügen…";
+"onboarding.presets_no_detected_apps" = "Keine vorgeschlagenen Apps gefunden.";
+"onboarding.presets_sites_title" = "Häufige Websites";
+"onboarding.notch_title" = "Notch-Wechseleffekt";
+"onboarding.notch_desc" = "Zeigt beim Sprachwechsel einen dezenten Hinweis neben der Notch.";
+"onboarding.general_title" = "Allgemeines Verhalten";
+"onboarding.general_desc" = "Legen Sie Standardverhalten, neue Tabs und automatische Erkennung fest.";
+"onboarding.fallback_remember" = "Letzte merken";
+"onboarding.fallback_ignore" = "Beibehalten";
+"onboarding.launch_at_login_desc" = "SmartLanguage beim Anmelden automatisch starten.";

@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "Détection (inchangé)";
 "diag.bilingual_kept_current" = "Bilingue (inchangé)";
 "diag.ignored" = "Ignoré";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "Nouvel onglet";
+"general.browser_new_tab_ignore" = "Ne pas intervenir";
+"general.browser_new_tab_ignore_desc" = "Conserve la langue actuelle sur un nouvel onglet vierge sans consulter la mémoire.";
+"general.browser_new_tab_fixed" = "Langue fixe";
+"general.browser_new_tab_fixed_desc" = "Bascule tous les nouveaux onglets vers la source choisie.";
+"general.browser_new_tab_source" = "Source du nouvel onglet";
+"general.ui_auto_detect_toggle" = "Détecter la langue des nouvelles pages";
+"general.ui_auto_detect_desc" = "À la première visite d’un site ou d’une app, bascule si une seule langue domine clairement.";
+"general.rerun_onboarding" = "Guide d’installation";
+
+/* Onboarding */
+"onboarding.window_title" = "Bienvenue dans SmartLanguage";
+"onboarding.header_title" = "Configuration rapide";
+"onboarding.header_subtitle" = "4 étapes simples pour personnaliser la bascule";
+"onboarding.step_perm" = "Autorisation";
+"onboarding.step_presets" = "Préréglages";
+"onboarding.step_notch" = "Encoche";
+"onboarding.step_general" = "Défauts";
+"onboarding.skip" = "Ignorer";
+"onboarding.back" = "Retour";
+"onboarding.next" = "Suivant";
+"onboarding.finish" = "Commencer";
+"onboarding.perm_title" = "Activer l’accessibilité";
+"onboarding.perm_desc" = "Nécessaire pour détecter les champs de saisie et l’URL active du navigateur.";
+"onboarding.perm_privacy_note" = "Tout est traité localement. Aucune frappe n’est enregistrée ni envoyée.";
+"onboarding.presets_title" = "Apps et sites préréglés";
+"onboarding.presets_desc" = "Choisissez les apps et sites à langue fixe. Modifiable à tout moment.";
+"onboarding.presets_apps_title" = "Apps détectées";
+"onboarding.presets_add_other_app" = "Ajouter…";
+"onboarding.presets_no_detected_apps" = "Aucune app suggérée trouvée.";
+"onboarding.presets_sites_title" = "Sites courants";
+"onboarding.notch_title" = "Effet d’encoche";
+"onboarding.notch_desc" = "Affiche un indicateur discret près de l’encoche lors du changement.";
+"onboarding.general_title" = "Comportement général";
+"onboarding.general_desc" = "Choisissez les règles par défaut pour les apps, nouveaux onglets et détection auto.";
+"onboarding.fallback_remember" = "Mémoriser";
+"onboarding.fallback_ignore" = "Garder actuelle";
+"onboarding.launch_at_login_desc" = "Lancer automatiquement SmartLanguage à l’ouverture de session.";

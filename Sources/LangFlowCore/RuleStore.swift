@@ -1,8 +1,14 @@
+// Reads and writes config.json and memory.json in Application Support.
 import Foundation
 
+/// Handles saving and loading user rules and remembered languages on disk.
 public final class RuleStore: Sendable {
     public let configURL: URL
     public let memoryURL: URL
+
+    public var hasExistingConfig: Bool {
+        FileManager.default.fileExists(atPath: configURL.path)
+    }
 
     public init(configURL: URL? = nil, memoryURL: URL? = nil) {
         if let configURL {
@@ -22,6 +28,7 @@ public final class RuleStore: Sendable {
         }
     }
 
+    /// Loads user settings from disk, or returns default settings if not found.
     public func load() -> AppConfig {
         guard FileManager.default.fileExists(atPath: configURL.path) else {
             return .default
@@ -35,6 +42,7 @@ public final class RuleStore: Sendable {
         }
     }
 
+    /// Saves user settings safely to config.json.
     @discardableResult
     public func save(_ config: AppConfig) -> Bool {
         do {

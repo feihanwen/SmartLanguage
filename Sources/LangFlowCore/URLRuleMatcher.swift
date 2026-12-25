@@ -1,11 +1,81 @@
+// Matches browser URLs against user website rules (domain, prefix, or contains).
 import Foundation
 
 public enum URLRuleMatcher {
+    private static let internalBrowserPrefixes: [String] = [
+        "chrome://",
+        "edge://",
+        "brave://",
+        "vivaldi://",
+        "opera://",
+        "arc://",
+        "about:",
+        "safari-resource://",
+        "chrome-extension://",
+        "favorites://",
+        "topsites://",
+        "bookmarks://"
+    ]
+
+    private static let newTabExactOrPrefixURLs: [String] = [
+        "about:blank",
+        "about:newtab",
+        "about:home",
+        "about:startpage",
+        "favorites://",
+        "topsites://",
+        "bookmarks://",
+        "chrome://newtab",
+        "chrome://new-tab-page",
+        "chrome://new-tab-page-third-party",
+        "chrome://startpage",
+        "chrome://vivaldi-webui/startpage",
+        "edge://newtab",
+        "brave://newtab",
+        "vivaldi://newtab",
+        "opera://startpage",
+        "arc://newtab"
+    ]
+
     private struct ParsedURL {
         let fullLowercased: String
         let schemeStripped: String
         let host: String
         let path: String
+    }
+
+    /// Returns `true` for internal browser pages (settings, extensions, new tab, etc.)
+    /// that should never create ephemeral domain memory or trigger UI language detection.
+    public static func isInternalBrowserURL(_ urlString: String) -> Bool {
+        let lower = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return internalBrowserPrefixes.contains { lower.hasPrefix($0) }
+    }
+
+    /// Returns `true` when the URL represents a brand-new empty/start/new-tab page.
+    public static func isBrowserNewTabURL(_ urlString: String?) -> Bool {
+        guard let urlString else { return true }
+        var normalized = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.isEmpty { return true }
+
+        // Strip query string and fragment before checking new-tab URLs
+        if let cutoff = normalized.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+            normalized = String(normalized[..<cutoff])
+        }
+        normalized = normalized.trimmingTrailingSlashes()
+        if normalized.isEmpty { return true }
+
+        for candidate in newTabExactOrPrefixURLs {
+            let trimmedCandidate = candidate.trimmingTrailingSlashes()
+            if candidate.hasSuffix("://") {
+                // Scheme-only entries like favorites:// or topsites://
+                if normalized.hasPrefix(candidate) || normalized == trimmedCandidate {
+                    return true
+                }
+            } else if normalized == trimmedCandidate || normalized.hasPrefix(trimmedCandidate + "/") {
+                return true
+            }
+        }
+        return false
     }
 
     /// Extracts a clean display domain (without scheme, port, path, or leading `www.`).

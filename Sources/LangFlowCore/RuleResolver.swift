@@ -1,5 +1,7 @@
+// Decides which input source should be active based on app rules, URL rules, and memory.
 import Foundation
 
+/// All information about the current app, website, and document used to make a switch decision.
 public struct SwitchContext: Equatable, Sendable {
     public let bundleIdentifier: String
     public let urlString: String?
@@ -40,6 +42,7 @@ public enum MatchOrigin: Equatable, Sendable {
     case documentAutoDetect(String)
     case documentBilingualKeepCurrent
     case uiContentAutoDetect(String)
+    case browserNewTab
     case fallback
     case ignored
 }
@@ -56,6 +59,7 @@ public struct SwitchDecision: Equatable, Sendable {
     }
 }
 
+/// Pure rule engine that picks the target input source in strict priority order.
 public enum RuleResolver {
     /// macOS system shell apps that should never auto-switch or record language memory
     /// unless the user explicitly configures an AppRule for them.
@@ -81,8 +85,12 @@ public enum RuleResolver {
         "domain:\(browserBundleID):\(host.lowercased())"
     }
 
+    public static func newTabContextKey(browserBundleID: String) -> String {
+        "newtab:\(browserBundleID)"
+    }
+
     /// Resolves the desired input source according to strict priority:
-    /// Paused > Explicit/Default Ignore > Session Manual Override > Fixed Preset (URL > App) >
+    /// Paused > Browser New Tab > Explicit/Default Ignore > Session Manual Override > Fixed Preset (URL > App) >
     /// Document Memory/Detection > RememberLast User Memory > First-open UI Content Detection > Global Fallback.
     public static func resolve(
         context: SwitchContext,
@@ -95,6 +103,26 @@ public enum RuleResolver {
 
         if isPaused {
             return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .paused)
+        }
+
+        // 0. Browser New Tab policy (empty URL, about:blank, chrome://newtab, etc.)
+        if context.isSupportedBrowser,
+           config.browserRulesEnabled,
+           URLRuleMatcher.isBrowserNewTabURL(context.urlString) {
+            if let appRule = config.appRules.first(where: { $0.bundleIdentifier == context.bundleIdentifier && $0.isEnabled }),
+               case .ignore = appRule.strategy {
+                return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .ignored)
+            }
+            switch config.browserNewTabStrategy {
+            case .ignore:
+                return SwitchDecision(targetInputSourceID: nil, contextKey: "", origin: .ignored)
+            case .fixed(let id):
+                let ntKey = newTabContextKey(browserBundleID: context.bundleIdentifier)
+                if let overrideID = manualOverrides[ntKey] {
+                    return SwitchDecision(targetInputSourceID: overrideID, contextKey: ntKey, origin: .manualOverride(ntKey))
+                }
+                return SwitchDecision(targetInputSourceID: id, contextKey: ntKey, origin: .browserNewTab)
+            }
         }
 
         // 1. Browser URL rule (when enabled and URL is present)
@@ -110,7 +138,8 @@ public enum RuleResolver {
                     contextKey: key,
                     origin: .urlRule(matchedURLRule.id),
                     memory: memory,
-                    manualOverrides: manualOverrides
+                    manualOverrides: manualOverrides,
+                    allowUIDetection: config.uiContentAutoDetectEnabled
                 )
             }
             if let docDecision = resolveDocumentDecision(context: context, config: config, memory: memory) {
@@ -123,7 +152,8 @@ public enum RuleResolver {
                 origin: .urlRule(matchedURLRule.id),
                 memory: memory,
                 manualOverrides: manualOverrides,
-                detectedUIInputSourceID: context.detectedUIInputSourceID
+                detectedUIInputSourceID: context.detectedUIInputSourceID,
+                allowUIDetection: config.uiContentAutoDetectEnabled
             )
         }
 
@@ -136,7 +166,8 @@ public enum RuleResolver {
                     origin: .appRule(appRule.bundleIdentifier),
                     memory: memory,
                     manualOverrides: manualOverrides,
-                    detectedUIInputSourceID: nil
+                    detectedUIInputSourceID: nil,
+                    allowUIDetection: false
                 )
             }
             if let docDecision = resolveDocumentDecision(context: context, config: config, memory: memory) {
@@ -145,15 +176,20 @@ public enum RuleResolver {
             if case .rememberLast = appRule.strategy,
                context.isSupportedBrowser,
                config.browserRulesEnabled,
-               let urlString = context.urlString,
-               let host = URLRuleMatcher.extractHost(from: urlString) {
-                let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
-                return resolveRememberLast(
-                    contextKey: domainKey,
-                    origin: .appRule(appRule.bundleIdentifier),
-                    memory: memory,
-                    detectedUIInputSourceID: context.detectedUIInputSourceID
-                )
+               let urlString = context.urlString {
+                if URLRuleMatcher.isInternalBrowserURL(urlString) {
+                    return SwitchDecision(targetInputSourceID: nil, contextKey: "", origin: .ignored)
+                }
+                if let host = URLRuleMatcher.extractHost(from: urlString) {
+                    let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
+                    return resolveRememberLast(
+                        contextKey: domainKey,
+                        origin: .appRule(appRule.bundleIdentifier),
+                        memory: memory,
+                        detectedUIInputSourceID: context.detectedUIInputSourceID,
+                        allowUIDetection: config.uiContentAutoDetectEnabled
+                    )
+                }
             }
             return applyStrategy(
                 appRule.strategy,
@@ -161,7 +197,8 @@ public enum RuleResolver {
                 origin: .appRule(appRule.bundleIdentifier),
                 memory: memory,
                 manualOverrides: manualOverrides,
-                detectedUIInputSourceID: context.detectedUIInputSourceID
+                detectedUIInputSourceID: context.detectedUIInputSourceID,
+                allowUIDetection: config.uiContentAutoDetectEnabled
             )
         }
 
@@ -187,21 +224,27 @@ public enum RuleResolver {
         case .rememberLast:
             if context.isSupportedBrowser,
                config.browserRulesEnabled,
-               let urlString = context.urlString,
-               let host = URLRuleMatcher.extractHost(from: urlString) {
-                let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
-                return resolveRememberLast(
-                    contextKey: domainKey,
-                    origin: .fallback,
-                    memory: memory,
-                    detectedUIInputSourceID: context.detectedUIInputSourceID
-                )
+               let urlString = context.urlString {
+                if URLRuleMatcher.isInternalBrowserURL(urlString) {
+                    return SwitchDecision(targetInputSourceID: nil, contextKey: "", origin: .ignored)
+                }
+                if let host = URLRuleMatcher.extractHost(from: urlString) {
+                    let domainKey = ephemeralDomainContextKey(browserBundleID: context.bundleIdentifier, host: host)
+                    return resolveRememberLast(
+                        contextKey: domainKey,
+                        origin: .fallback,
+                        memory: memory,
+                        detectedUIInputSourceID: context.detectedUIInputSourceID,
+                        allowUIDetection: config.uiContentAutoDetectEnabled
+                    )
+                }
             }
             return resolveRememberLast(
                 contextKey: appKey,
                 origin: .fallback,
                 memory: memory,
-                detectedUIInputSourceID: context.detectedUIInputSourceID
+                detectedUIInputSourceID: context.detectedUIInputSourceID,
+                allowUIDetection: config.uiContentAutoDetectEnabled
             )
         }
     }
@@ -268,12 +311,13 @@ public enum RuleResolver {
         contextKey: String,
         origin: MatchOrigin,
         memory: [String: String],
-        detectedUIInputSourceID: String?
+        detectedUIInputSourceID: String?,
+        allowUIDetection: Bool
     ) -> SwitchDecision {
         if let remembered = memory[contextKey] {
             return SwitchDecision(targetInputSourceID: remembered, contextKey: contextKey, origin: origin)
         }
-        if let detectedUI = detectedUIInputSourceID {
+        if allowUIDetection, let detectedUI = detectedUIInputSourceID {
             return SwitchDecision(
                 targetInputSourceID: detectedUI,
                 contextKey: contextKey,
@@ -289,7 +333,8 @@ public enum RuleResolver {
         origin: MatchOrigin,
         memory: [String: String],
         manualOverrides: [String: String] = [:],
-        detectedUIInputSourceID: String? = nil
+        detectedUIInputSourceID: String? = nil,
+        allowUIDetection: Bool
     ) -> SwitchDecision {
         switch strategy {
         case .fixed(let id):
@@ -302,7 +347,8 @@ public enum RuleResolver {
                 contextKey: contextKey,
                 origin: origin,
                 memory: memory,
-                detectedUIInputSourceID: detectedUIInputSourceID
+                detectedUIInputSourceID: detectedUIInputSourceID,
+                allowUIDetection: allowUIDetection
             )
         case .ignore:
             return SwitchDecision(targetInputSourceID: nil, contextKey: contextKey, origin: .ignored)

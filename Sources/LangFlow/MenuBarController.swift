@@ -1,3 +1,4 @@
+// Manages the macOS menu bar icon, quick rule menu, and status display.
 import AppKit
 import Combine
 import Foundation

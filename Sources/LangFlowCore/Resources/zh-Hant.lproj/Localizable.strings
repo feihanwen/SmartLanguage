@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "偵測中（保持目前）";
 "diag.bilingual_kept_current" = "雙語／保持目前";
 "diag.ignored" = "忽略";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "瀏覽器新分頁";
+"general.browser_new_tab_ignore" = "預設不干預";
+"general.browser_new_tab_ignore_desc" = "開啟全新空白分頁時保持目前輸入法，不依歷史記憶亂切。";
+"general.browser_new_tab_fixed" = "固定為指定語言";
+"general.browser_new_tab_fixed_desc" = "所有新分頁統一自動切換至你指定的輸入法。";
+"general.browser_new_tab_source" = "新分頁輸入法";
+"general.ui_auto_detect_toggle" = "新網頁自動識別語言";
+"general.ui_auto_detect_desc" = "首次開啟未記憶的網頁或 App 時，若頁面明顯為單一語言則自動切換。";
+"general.rerun_onboarding" = "初始化引導";
+
+/* Onboarding */
+"onboarding.window_title" = "歡迎使用 SmartLanguage";
+"onboarding.header_title" = "快速初始化";
+"onboarding.header_subtitle" = "只需 4 步，輕鬆設定自動切換體驗";
+"onboarding.step_perm" = "輔助使用";
+"onboarding.step_presets" = "常用預設";
+"onboarding.step_notch" = "瀏海動效";
+"onboarding.step_general" = "一般行為";
+"onboarding.skip" = "略過引導";
+"onboarding.back" = "上一步";
+"onboarding.next" = "下一步";
+"onboarding.finish" = "開始使用";
+"onboarding.perm_title" = "開啟輔助使用權限";
+"onboarding.perm_desc" = "用於偵測輸入框焦點與目前瀏覽器網址，讓每次切換更精準。";
+"onboarding.perm_privacy_note" = "所有偵測皆在本機完成，絕不記錄或上傳輸入內容。";
+"onboarding.presets_title" = "預設常用 App 與網站";
+"onboarding.presets_desc" = "勾選要固定輸入法的 App 和網站，之後可隨時調整。";
+"onboarding.presets_apps_title" = "已偵測到的常用 App";
+"onboarding.presets_add_other_app" = "加入其他 App…";
+"onboarding.presets_no_detected_apps" = "未偵測到推薦 App，請點右上角手動加入。";
+"onboarding.presets_sites_title" = "常用網站";
+"onboarding.notch_title" = "切換語言瀏海動效";
+"onboarding.notch_desc" = "切換輸入法時在頂部瀏海顯示提示，點擊預覽卡即可體驗。";
+"onboarding.general_title" = "一般切換行為";
+"onboarding.general_desc" = "快速設定預設記憶、瀏覽器新分頁與自動識別規則。";
+"onboarding.fallback_remember" = "記住上次語言";
+"onboarding.fallback_ignore" = "不干預（保持目前）";
+"onboarding.launch_at_login_desc" = "登入 macOS 時自動在背景啟動。";

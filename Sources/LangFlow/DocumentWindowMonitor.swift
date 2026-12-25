@@ -1,3 +1,4 @@
+// Watches Word and PowerPoint windows to notice when the user switches documents.
 import AppKit
 import ApplicationServices
 import Foundation

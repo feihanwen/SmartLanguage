@@ -209,3 +209,42 @@
 "diag.detecting_kept_current" = "検出中（現状維持）";
 "diag.bilingual_kept_current" = "多言語（現状維持）";
 "diag.ignored" = "無視";
+/* Browser New Tab & UI Auto-Detection */
+"general.browser_new_tab_label" = "新規タブ";
+"general.browser_new_tab_ignore" = "介入しない";
+"general.browser_new_tab_ignore_desc" = "新しい空白タブでは記憶による切り替えを行わず、現在の入力ソースを維持します。";
+"general.browser_new_tab_fixed" = "指定言語に固定";
+"general.browser_new_tab_fixed_desc" = "すべての新規タブを指定した入力ソースへ自動で切り替えます。";
+"general.browser_new_tab_source" = "新規タブの入力ソース";
+"general.ui_auto_detect_toggle" = "新規ページの言語を自動判別";
+"general.ui_auto_detect_desc" = "未記憶のサイトやアプリを初めて開いた際、単一言語が明確なら自動で切り替えます。";
+"general.rerun_onboarding" = "初期設定ガイド";
+
+/* Onboarding */
+"onboarding.window_title" = "SmartLanguage へようこそ";
+"onboarding.header_title" = "クイックセットアップ";
+"onboarding.header_subtitle" = "4つのステップで入力切り替えを最適化";
+"onboarding.step_perm" = "権限";
+"onboarding.step_presets" = "プリセット";
+"onboarding.step_notch" = "ノッチ";
+"onboarding.step_general" = "デフォルト";
+"onboarding.skip" = "スキップ";
+"onboarding.back" = "戻る";
+"onboarding.next" = "次へ";
+"onboarding.finish" = "はじめる";
+"onboarding.perm_title" = "アクセシビリティを許可";
+"onboarding.perm_desc" = "入力欄のフォーカスとブラウザ URL を検出し、正確に切り替えます。";
+"onboarding.perm_privacy_note" = "すべてローカルで処理され、入力内容の記録や送信は一切ありません。";
+"onboarding.presets_title" = "よく使うアプリとサイト";
+"onboarding.presets_desc" = "固定言語で使いたいアプリやサイトを選択してください。後から変更できます。";
+"onboarding.presets_apps_title" = "検出されたアプリ";
+"onboarding.presets_add_other_app" = "アプリを追加…";
+"onboarding.presets_no_detected_apps" = "対象のアプリが見つかりませんでした。";
+"onboarding.presets_sites_title" = "よく使うサイト";
+"onboarding.notch_title" = "ノッチ切り替え表示";
+"onboarding.notch_desc" = "切り替え時にノッチ横にインジケーターを表示します。プレビューをクリックして確認できます。";
+"onboarding.general_title" = "一般的な動作";
+"onboarding.general_desc" = "未設定アプリ、新規タブ、自動判別の既定動作を選びます。";
+"onboarding.fallback_remember" = "前回を記憶";
+"onboarding.fallback_ignore" = "そのまま維持";
+"onboarding.launch_at_login_desc" = "ログイン時に SmartLanguage を自動起動します。";

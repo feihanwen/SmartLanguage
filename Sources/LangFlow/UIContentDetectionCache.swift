@@ -1,7 +1,9 @@
+// Caches screen/webpage text language detection for the current session only.
 import ApplicationServices
 import Foundation
 import LangFlowCore
 
+/// One cached result from reading visible text on screen.
 public struct CachedUIDetection: Equatable, Sendable {
     public let contextKey: String
     public let outcome: DocumentLanguageOutcome

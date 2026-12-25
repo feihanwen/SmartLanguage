@@ -1,5 +1,7 @@
+// Core data models and settings saved to config.json.
 import Foundation
 
+/// How the app chooses an input source for a specific app or website.
 public enum RuleStrategy: Codable, Equatable, Hashable, Sendable {
     case fixed(inputSourceID: String)
     case rememberLast
@@ -88,6 +90,7 @@ public enum FallbackStrategy: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Rule for a single macOS app (matched by bundle ID).
 public struct AppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String { bundleIdentifier }
     public let bundleIdentifier: String
@@ -555,6 +558,44 @@ public struct DocumentLanguageSettings: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public enum BrowserNewTabStrategy: Codable, Equatable, Hashable, Sendable {
+    case ignore
+    case fixed(inputSourceID: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case inputSourceID
+    }
+
+    private enum StrategyType: String, Codable {
+        case ignore
+        case fixed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(StrategyType.self, forKey: .type)
+        switch type {
+        case .ignore:
+            self = .ignore
+        case .fixed:
+            let id = try container.decode(String.self, forKey: .inputSourceID)
+            self = .fixed(inputSourceID: id)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .ignore:
+            try container.encode(StrategyType.ignore, forKey: .type)
+        case .fixed(let id):
+            try container.encode(StrategyType.fixed, forKey: .type)
+            try container.encode(id, forKey: .inputSourceID)
+        }
+    }
+}
+
 public struct AppConfig: Codable, Equatable, Sendable {
     public static let currentVersion = 2
 
@@ -564,6 +605,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var urlRules: [URLRule]
     public var fallbackStrategy: FallbackStrategy
     public var browserRulesEnabled: Bool
+    public var browserNewTabStrategy: BrowserNewTabStrategy
+    public var uiContentAutoDetectEnabled: Bool
+    public var hasCompletedOnboarding: Bool
     public var cjkWorkaroundEnabled: Bool
     public var menuBarStyle: MenuBarDisplayStyle
     public var typingKeyTriggerEnabled: Bool
@@ -581,6 +625,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         urlRules: [URLRule] = [],
         fallbackStrategy: FallbackStrategy = .rememberLast,
         browserRulesEnabled: Bool = true,
+        browserNewTabStrategy: BrowserNewTabStrategy = .ignore,
+        uiContentAutoDetectEnabled: Bool = true,
+        hasCompletedOnboarding: Bool = false,
         cjkWorkaroundEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .minimalIcon,
         typingKeyTriggerEnabled: Bool = true,
@@ -597,6 +644,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.urlRules = urlRules
         self.fallbackStrategy = fallbackStrategy
         self.browserRulesEnabled = browserRulesEnabled
+        self.browserNewTabStrategy = browserNewTabStrategy
+        self.uiContentAutoDetectEnabled = uiContentAutoDetectEnabled
+        self.hasCompletedOnboarding = hasCompletedOnboarding
         self.cjkWorkaroundEnabled = cjkWorkaroundEnabled
         self.menuBarStyle = menuBarStyle
         self.typingKeyTriggerEnabled = typingKeyTriggerEnabled
@@ -617,6 +667,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case urlRules
         case fallbackStrategy
         case browserRulesEnabled
+        case browserNewTabStrategy
+        case uiContentAutoDetectEnabled
+        case hasCompletedOnboarding
         case cjkWorkaroundEnabled
         case menuBarStyle
         case typingKeyTriggerEnabled
@@ -636,6 +689,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.urlRules = try container.decodeIfPresent([URLRule].self, forKey: .urlRules) ?? []
         self.fallbackStrategy = try container.decodeIfPresent(FallbackStrategy.self, forKey: .fallbackStrategy) ?? .rememberLast
         self.browserRulesEnabled = try container.decodeIfPresent(Bool.self, forKey: .browserRulesEnabled) ?? true
+        self.browserNewTabStrategy = try container.decodeIfPresent(BrowserNewTabStrategy.self, forKey: .browserNewTabStrategy) ?? .ignore
+        self.uiContentAutoDetectEnabled = try container.decodeIfPresent(Bool.self, forKey: .uiContentAutoDetectEnabled) ?? true
+        // Existing config.json files missing this key belong to upgrading users, so skip automatic onboarding.
+        self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
         self.cjkWorkaroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .cjkWorkaroundEnabled) ?? true
         self.menuBarStyle = try container.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle) ?? .minimalIcon
         self.typingKeyTriggerEnabled = try container.decodeIfPresent(Bool.self, forKey: .typingKeyTriggerEnabled) ?? true

@@ -1,5 +1,7 @@
+// Loads translated UI strings for the selected app language.
 import Foundation
 
+/// Simple localization helper with English fallback when a key is missing.
 public enum L10n {
     private static let missingSentinel = "\u{0000}"
 
@@ -115,6 +117,7 @@ public enum L10n {
         return bundle
     }
 
+    /// Looks up a translated string by key.
     public static func tr(_ key: String) -> String {
         let bundle = activeBundle()
         let localized = bundle.localizedString(forKey: key, value: missingSentinel, table: "Localizable")
