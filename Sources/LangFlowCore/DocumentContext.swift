@@ -1,54 +1,37 @@
-// Identifies open documents in Word, PowerPoint, and Google Docs/Slides/Sheets.
 import Foundation
 
-/// Supported document types that can remember their own language.
 public enum DocumentKind: String, Codable, Equatable, Hashable, Sendable {
-    case microsoftWord
-    case microsoftPowerPoint
-    case googleDocs
-    case googleSlides
-    case googleSheets
+    case microsoftWord, microsoftPowerPoint, googleDocs, googleSlides, googleSheets
 
     public var supportsContentAutoDetection: Bool {
-        switch self {
-        case .microsoftWord, .microsoftPowerPoint, .googleDocs, .googleSlides:
-            return true
-        case .googleSheets:
-            return false
-        }
+        self != .googleSheets
     }
 
     public var isNativeApp: Bool {
-        switch self {
-        case .microsoftWord, .microsoftPowerPoint:
-            return true
-        case .googleDocs, .googleSlides, .googleSheets:
-            return false
-        }
+        self == .microsoftWord || self == .microsoftPowerPoint
     }
 
     public var appTag: String {
         switch self {
-        case .microsoftWord: return "word"
-        case .microsoftPowerPoint: return "ppt"
-        case .googleDocs: return "google:document"
-        case .googleSlides: return "google:presentation"
-        case .googleSheets: return "google:spreadsheets"
+        case .microsoftWord: "word"
+        case .microsoftPowerPoint: "ppt"
+        case .googleDocs: "google:document"
+        case .googleSlides: "google:presentation"
+        case .googleSheets: "google:spreadsheets"
         }
     }
 
     public var defaultDisplayName: String {
         switch self {
-        case .microsoftWord: return "Word Document"
-        case .microsoftPowerPoint: return "PowerPoint"
-        case .googleDocs: return "Google Doc"
-        case .googleSlides: return "Google Slides"
-        case .googleSheets: return "Google Sheets"
+        case .microsoftWord: "Word Document"
+        case .microsoftPowerPoint: "PowerPoint"
+        case .googleDocs: "Google Doc"
+        case .googleSlides: "Google Slides"
+        case .googleSheets: "Google Sheets"
         }
     }
 }
 
-/// Unique info for one open document window or browser tab.
 public struct DocumentIdentity: Equatable, Hashable, Sendable {
     public let kind: DocumentKind
     public let contextKey: String
@@ -74,32 +57,16 @@ public struct DocumentIdentity: Equatable, Hashable, Sendable {
     }
 }
 
-/// Parses Google Docs, Slides, and Sheets URLs into a DocumentIdentity.
 public enum DocumentURLParser {
-    private static let browserSuffixes: [String] = [
-        " - Google Chrome",
-        " - Safari",
-        " - Microsoft Edge",
-        " - Arc",
-        " - Brave",
-        " - Vivaldi",
-        " - Chromium",
-        " - Opera",
-        " — Mozilla Firefox"
+    private static let browserSuffixes = [
+        " - Google Chrome", " - Safari", " - Microsoft Edge", " - Arc",
+        " - Brave", " - Vivaldi", " - Chromium", " - Opera", " — Mozilla Firefox"
     ]
-
-    private static let googleProductSuffixes: [String] = [
-        " - Google Docs",
-        " - Google Slides",
-        " - Google Sheets",
-        " - Google 文档",
-        " - Google 幻灯片",
-        " - Google 表格",
-        " - Google 文件",
-        " - Google 簡報",
-        " - Google 試算表"
+    private static let googleProductSuffixes = [
+        " - Google Docs", " - Google Slides", " - Google Sheets",
+        " - Google 文档", " - Google 幻灯片", " - Google 表格",
+        " - Google 文件", " - Google 簡報", " - Google 試算表"
     ]
-
     private static let disallowedDocIDs: Set<String> = [
         "create", "u", "edit", "view", "preview", "new", "open", "about", "home", "d"
     ]
@@ -110,56 +77,37 @@ public enum DocumentURLParser {
         windowTitle: String? = nil
     ) -> DocumentIdentity? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        guard let components = URLRuleMatcher.makeURLComponents(from: trimmed),
-              let rawHost = components.host?.lowercased() else {
-            return nil
-        }
-
-        let host = URLRuleMatcher.stripLeadingWWW(rawHost)
-        guard host == "docs.google.com" else {
+        guard !trimmed.isEmpty,
+              let components = URLRuleMatcher.makeURLComponents(from: trimmed),
+              let rawHost = components.host?.lowercased(),
+              URLRuleMatcher.stripLeadingWWW(rawHost) == "docs.google.com" else {
             return nil
         }
 
         let segments = components.path.split(separator: "/").map(String.init)
         guard let first = segments.first?.lowercased() else { return nil }
-
         let kind: DocumentKind
         switch first {
-        case "document":
-            kind = .googleDocs
-        case "presentation":
-            kind = .googleSlides
-        case "spreadsheets":
-            kind = .googleSheets
-        default:
-            return nil
+        case "document": kind = .googleDocs
+        case "presentation": kind = .googleSlides
+        case "spreadsheets": kind = .googleSheets
+        default: return nil
         }
 
-        // Support both /<type>/d/<DOC_ID>/... and /<type>/u/<N>/d/<DOC_ID>/...
-        var docID: String?
+        let docID: String?
         if segments.count >= 3, segments[1] == "d" {
             docID = segments[2]
-        } else if segments.count >= 5,
-                  segments[1] == "u",
-                  Int(segments[2]) != nil,
-                  segments[3] == "d" {
+        } else if segments.count >= 5, segments[1] == "u", Int(segments[2]) != nil, segments[3] == "d" {
             docID = segments[4]
+        } else {
+            docID = nil
         }
 
-        guard let resolvedID = docID,
-              isValidGoogleDocumentID(resolvedID) else {
-            return nil
-        }
-
-        let cleanTitle = cleanGoogleDocumentTitle(windowTitle) ?? kind.defaultDisplayName
-        let contextKey = "doc:\(kind.appTag):\(resolvedID)"
-
+        guard let resolvedID = docID, isValidGoogleDocumentID(resolvedID) else { return nil }
         return DocumentIdentity(
             kind: kind,
-            contextKey: contextKey,
-            displayName: cleanTitle,
+            contextKey: "doc:\(kind.appTag):\(resolvedID)",
+            displayName: cleanGoogleDocumentTitle(windowTitle) ?? kind.defaultDisplayName,
             isEphemeral: false,
             rawDocumentID: resolvedID,
             bundleIdentifier: browserBundleID
@@ -167,68 +115,32 @@ public enum DocumentURLParser {
     }
 
     public static func cleanGoogleDocumentTitle(_ rawTitle: String?) -> String? {
-        // Remove trailing tab count / memory / audio / product suffixes added by browsers
         stripTrailingSuffixes(rawTitle, suffixes: browserSuffixes + googleProductSuffixes)
     }
 
     private static func isValidGoogleDocumentID(_ id: String) -> Bool {
-        let lower = id.lowercased()
-        guard id.count >= 8, !disallowedDocIDs.contains(lower) else {
-            return false
-        }
-        return id.unicodeScalars.allSatisfy { scalar in
-            let v = scalar.value
-            return (v >= 48 && v <= 57)   // 0-9
-                || (v >= 65 && v <= 90)   // A-Z
-                || (v >= 97 && v <= 122)  // a-z
-                || v == 45                // -
-                || v == 95                // _
+        guard id.count >= 8, !disallowedDocIDs.contains(id.lowercased()) else { return false }
+        return id.unicodeScalars.allSatisfy { s in
+            let v = s.value
+            return (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || v == 45 || v == 95
         }
     }
 }
 
-/// Parses macOS Word and PowerPoint window info into a DocumentIdentity.
 public enum NativeDocumentIdentityParser {
     public static let wordBundleID = "com.microsoft.Word"
     public static let powerPointBundleID = "com.microsoft.Powerpoint"
+    public static let supportedBundleIDs: Set<String> = [wordBundleID, powerPointBundleID]
 
-    public static let supportedBundleIDs: Set<String> = [
-        wordBundleID,
-        powerPointBundleID
+    private static let ignoredSubroles: Set<String> = ["AXDialog", "AXSheet", "AXFloatingWindow", "AXSystemDialog", "AXUnknown"]
+    private static let titleSuffixes = [
+        " - Microsoft Word", " - Word", " - Microsoft PowerPoint", " - PowerPoint",
+        " - Saved to my Mac", " - Saved", " - 已保存到我的 Mac", " - 已保存",
+        " - Read-Only", " - 只读", " [Compatibility Mode]", " [兼容模式]", " (Read-Only)", " (只读)"
     ]
-
-    private static let ignoredSubroles: Set<String> = [
-        "AXDialog",
-        "AXSheet",
-        "AXFloatingWindow",
-        "AXSystemDialog",
-        "AXUnknown"
-    ]
-
-    private static let titleSuffixes: [String] = [
-        " - Microsoft Word",
-        " - Word",
-        " - Microsoft PowerPoint",
-        " - PowerPoint",
-        " - Saved to my Mac",
-        " - Saved",
-        " - 已保存到我的 Mac",
-        " - 已保存",
-        " - Read-Only",
-        " - 只读",
-        " [Compatibility Mode]",
-        " [兼容模式]",
-        " (Read-Only)",
-        " (只读)"
-    ]
-
-    private static let unsavedTitlePatterns: [String] = [
-        #"^document\s*\d+$"#,
-        #"^文稿\s*\d+$"#,
-        #"^presentation\s*\d+$"#,
-        #"^演示文稿\s*\d+$"#,
-        #"^untitled(\s*\d+)?$"#,
-        #"^未命名(\s*\d+)?$"#
+    private static let unsavedTitlePatterns = [
+        #"^document\s*\d+$"#, #"^文稿\s*\d+$"#, #"^presentation\s*\d+$"#,
+        #"^演示文稿\s*\d+$"#, #"^untitled(\s*\d+)?$"#, #"^未命名(\s*\d+)?$"#
     ]
 
     public static func isSupportedNativeApp(bundleIdentifier: String) -> Bool {
@@ -237,12 +149,9 @@ public enum NativeDocumentIdentityParser {
 
     public static func documentKind(for bundleIdentifier: String) -> DocumentKind? {
         switch bundleIdentifier {
-        case wordBundleID:
-            return .microsoftWord
-        case powerPointBundleID:
-            return .microsoftPowerPoint
-        default:
-            return nil
+        case wordBundleID: .microsoftWord
+        case powerPointBundleID: .microsoftPowerPoint
+        default: nil
         }
     }
 
@@ -257,52 +166,33 @@ public enum NativeDocumentIdentityParser {
         windowSubrole: String?,
         pid: pid_t
     ) -> DocumentIdentity? {
-        guard let kind = documentKind(for: bundleIdentifier) else {
-            return nil
-        }
-
-        if let subrole = windowSubrole, ignoredSubroles.contains(subrole) {
-            return nil
-        }
+        guard let kind = documentKind(for: bundleIdentifier) else { return nil }
+        if let subrole = windowSubrole, ignoredSubroles.contains(subrole) { return nil }
 
         let cleanedTitle = cleanNativeWindowTitle(windowTitle)
-
         if let canonicalDoc = canonicalizeDocumentURI(axDocument) {
-            let displayName = cleanedTitle
-                ?? displayNameFromURI(canonicalDoc)
-                ?? kind.defaultDisplayName
-            let contextKey = "doc:\(kind.appTag):\(canonicalDoc)"
+            let last = (canonicalDoc as NSString).lastPathComponent
             return DocumentIdentity(
                 kind: kind,
-                contextKey: contextKey,
-                displayName: displayName,
+                contextKey: "doc:\(kind.appTag):\(canonicalDoc)",
+                displayName: cleanedTitle ?? (last.isEmpty ? nil : last) ?? kind.defaultDisplayName,
                 isEphemeral: false,
                 rawDocumentID: canonicalDoc,
                 bundleIdentifier: bundleIdentifier
             )
         }
 
-        guard let title = cleanedTitle else {
-            return nil
-        }
-        if isGenericUnsavedTitle(title) {
-            let contextKey = "doc-ephemeral:\(kind.appTag):\(pid):\(title.lowercased())"
-            return DocumentIdentity(
-                kind: kind,
-                contextKey: contextKey,
-                displayName: title,
-                isEphemeral: true,
-                rawDocumentID: nil,
-                bundleIdentifier: bundleIdentifier
-            )
-        }
-
-        let contextKey = "doc:\(kind.appTag):title:\(title.lowercased())"
+        guard let title = cleanedTitle else { return nil }
+        let lowerTitle = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let isUnsaved = unsavedTitlePatterns.contains { lowerTitle.range(of: $0, options: .regularExpression) != nil }
+        let key = isUnsaved
+            ? "doc-ephemeral:\(kind.appTag):\(pid):\(title.lowercased())"
+            : "doc:\(kind.appTag):title:\(title.lowercased())"
         return DocumentIdentity(
             kind: kind,
-            contextKey: contextKey,
+            contextKey: key,
             displayName: title,
-            isEphemeral: false,
+            isEphemeral: isUnsaved,
             rawDocumentID: nil,
             bundleIdentifier: bundleIdentifier
         )
@@ -316,42 +206,19 @@ public enum NativeDocumentIdentityParser {
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-
         if trimmed.lowercased().hasPrefix("file://") {
-            if let url = URL(string: trimmed) {
-                return "file://" + url.path.lowercased()
-            }
-            let decoded = trimmed.removingPercentEncoding ?? trimmed
-            return decoded.lowercased()
+            if let url = URL(string: trimmed) { return "file://" + url.path.lowercased() }
+            return (trimmed.removingPercentEncoding ?? trimmed).lowercased()
         }
-
         if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() {
-            let path = url.path.lowercased()
-            return "\(scheme)://\(host)\(path)"
+            return "\(scheme)://\(host)\(url.path.lowercased())"
         }
-
         return trimmed.lowercased()
-    }
-
-    private static func displayNameFromURI(_ canonical: String) -> String? {
-        let lastComponent = (canonical as NSString).lastPathComponent
-        return lastComponent.isEmpty ? nil : lastComponent
-    }
-
-    private static func isGenericUnsavedTitle(_ title: String) -> Bool {
-        let lower = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        return unsavedTitlePatterns.contains {
-            lower.range(of: $0, options: .regularExpression) != nil
-        }
     }
 }
 
 private func stripTrailingSuffixes(_ rawTitle: String?, suffixes: [String]) -> String? {
-    guard var title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-          !title.isEmpty else {
-        return nil
-    }
-
+    guard var title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
     var changed = true
     while changed {
         changed = false
@@ -360,6 +227,5 @@ private func stripTrailingSuffixes(_ rawTitle: String?, suffixes: [String]) -> S
             changed = true
         }
     }
-
     return title.isEmpty ? nil : title
 }

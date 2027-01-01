@@ -1,47 +1,30 @@
-// Core data models and settings saved to config.json.
 import Foundation
 
-/// How the app chooses an input source for a specific app or website.
 public enum RuleStrategy: Codable, Equatable, Hashable, Sendable {
     case fixed(inputSourceID: String)
     case rememberLast
     case ignore
 
-    private enum CodingKeys: String, CodingKey {
-        case type
-        case inputSourceID
-    }
-
-    private enum StrategyType: String, Codable {
-        case fixed
-        case rememberLast
-        case ignore
-    }
+    private enum CodingKeys: String, CodingKey { case type, inputSourceID }
+    private enum Kind: String, Codable { case fixed, rememberLast, ignore }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let type = try container.decode(StrategyType.self, forKey: .type)
-        switch type {
-        case .fixed:
-            let id = try container.decode(String.self, forKey: .inputSourceID)
-            self = .fixed(inputSourceID: id)
-        case .rememberLast:
-            self = .rememberLast
-        case .ignore:
-            self = .ignore
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(Kind.self, forKey: .type) {
+        case .fixed: self = .fixed(inputSourceID: try c.decode(String.self, forKey: .inputSourceID))
+        case .rememberLast: self = .rememberLast
+        case .ignore: self = .ignore
         }
     }
 
     public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
+        var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .fixed(let id):
-            try container.encode(StrategyType.fixed, forKey: .type)
-            try container.encode(id, forKey: .inputSourceID)
-        case .rememberLast:
-            try container.encode(StrategyType.rememberLast, forKey: .type)
-        case .ignore:
-            try container.encode(StrategyType.ignore, forKey: .type)
+            try c.encode(Kind.fixed, forKey: .type)
+            try c.encode(id, forKey: .inputSourceID)
+        case .rememberLast: try c.encode(Kind.rememberLast, forKey: .type)
+        case .ignore: try c.encode(Kind.ignore, forKey: .type)
         }
     }
 }
@@ -51,46 +34,30 @@ public enum FallbackStrategy: Codable, Equatable, Hashable, Sendable {
     case fixed(inputSourceID: String)
     case rememberLast
 
-    private enum CodingKeys: String, CodingKey {
-        case type
-        case inputSourceID
-    }
-
-    private enum StrategyType: String, Codable {
-        case keepCurrent
-        case fixed
-        case rememberLast
-    }
+    private enum CodingKeys: String, CodingKey { case type, inputSourceID }
+    private enum Kind: String, Codable { case keepCurrent, fixed, rememberLast }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let type = try container.decode(StrategyType.self, forKey: .type)
-        switch type {
-        case .keepCurrent:
-            self = .keepCurrent
-        case .fixed:
-            let id = try container.decode(String.self, forKey: .inputSourceID)
-            self = .fixed(inputSourceID: id)
-        case .rememberLast:
-            self = .rememberLast
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(Kind.self, forKey: .type) {
+        case .keepCurrent: self = .keepCurrent
+        case .fixed: self = .fixed(inputSourceID: try c.decode(String.self, forKey: .inputSourceID))
+        case .rememberLast: self = .rememberLast
         }
     }
 
     public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
+        var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .keepCurrent:
-            try container.encode(StrategyType.keepCurrent, forKey: .type)
+        case .keepCurrent: try c.encode(Kind.keepCurrent, forKey: .type)
         case .fixed(let id):
-            try container.encode(StrategyType.fixed, forKey: .type)
-            try container.encode(id, forKey: .inputSourceID)
-        case .rememberLast:
-            try container.encode(StrategyType.rememberLast, forKey: .type)
+            try c.encode(Kind.fixed, forKey: .type)
+            try c.encode(id, forKey: .inputSourceID)
+        case .rememberLast: try c.encode(Kind.rememberLast, forKey: .type)
         }
     }
 }
 
-/// Rule for a single macOS app (matched by bundle ID).
 public struct AppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String { bundleIdentifier }
     public let bundleIdentifier: String
@@ -99,13 +66,7 @@ public struct AppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var strategy: RuleStrategy
     public var isEnabled: Bool
 
-    public init(
-        bundleIdentifier: String,
-        appName: String,
-        appPath: String? = nil,
-        strategy: RuleStrategy,
-        isEnabled: Bool = true
-    ) {
+    public init(bundleIdentifier: String, appName: String, appPath: String? = nil, strategy: RuleStrategy, isEnabled: Bool = true) {
         self.bundleIdentifier = bundleIdentifier
         self.appName = appName
         self.appPath = appPath
@@ -115,9 +76,7 @@ public struct AppRule: Codable, Equatable, Hashable, Identifiable, Sendable {
 }
 
 public enum URLMatchMode: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case domain
-    case prefix
-    case contains
+    case domain, prefix, contains
 }
 
 public struct URLRule: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -127,13 +86,7 @@ public struct URLRule: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var strategy: RuleStrategy
     public var isEnabled: Bool
 
-    public init(
-        id: UUID = UUID(),
-        pattern: String,
-        matchMode: URLMatchMode = .domain,
-        strategy: RuleStrategy,
-        isEnabled: Bool = true
-    ) {
+    public init(id: UUID = UUID(), pattern: String, matchMode: URLMatchMode = .domain, strategy: RuleStrategy, isEnabled: Bool = true) {
         self.id = id
         self.pattern = pattern
         self.matchMode = matchMode
@@ -143,86 +96,58 @@ public struct URLRule: Codable, Equatable, Hashable, Identifiable, Sendable {
 }
 
 public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
-    case system = "system"
-    case en = "en"
-    case zhHans = "zh-Hans"
-    case zhHant = "zh-Hant"
-    case ja = "ja"
-    case ko = "ko"
-    case fr = "fr"
-    case de = "de"
-    case es = "es"
-    case it = "it"
-    case pt = "pt"
-    case ru = "ru"
+    case system, en, zhHans = "zh-Hans", zhHant = "zh-Hant", ja, ko, fr, de, es, it, pt, ru
 
     public var id: String { rawValue }
-
     public static let primaryLanguages: [AppLanguage] = [.en, .zhHans, .zhHant, .ja, .ko]
     public static let moreLanguages: [AppLanguage] = [.fr, .de, .es, .it, .pt, .ru]
     public static let concreteLanguages: [AppLanguage] = primaryLanguages + moreLanguages
 
     public var nativeDisplayName: String {
         switch self {
-        case .system: return ""
-        case .en: return "English"
-        case .zhHans: return "简体中文"
-        case .zhHant: return "繁體中文"
-        case .ja: return "日本語"
-        case .ko: return "한국어"
-        case .fr: return "Français"
-        case .de: return "Deutsch"
-        case .es: return "Español"
-        case .it: return "Italiano"
-        case .pt: return "Português"
-        case .ru: return "Русский"
+        case .system: ""
+        case .en: "English"
+        case .zhHans: "简体中文"
+        case .zhHant: "繁體中文"
+        case .ja: "日本語"
+        case .ko: "한국어"
+        case .fr: "Français"
+        case .de: "Deutsch"
+        case .es: "Español"
+        case .it: "Italiano"
+        case .pt: "Português"
+        case .ru: "Русский"
         }
     }
 
-    public static func fromCode(_ code: String) -> AppLanguage {
-        AppLanguage(rawValue: code) ?? .en
-    }
+    public static func fromCode(_ code: String) -> AppLanguage { AppLanguage(rawValue: code) ?? .en }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let raw = try container.decode(String.self)
-        self = AppLanguage(rawValue: raw) ?? .system
+        self = AppLanguage(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .system
     }
 }
 
 public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case dynamicBadge
-    case minimalIcon
+    case dynamicBadge, minimalIcon
 }
 
 public enum NotchDisplaySide: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case left
-    case right
-    case both
+    case left, right, both
 }
 
 public enum NotchIndicatorSize: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case compact
-    case standard
+    case compact, standard
 }
 
 public enum NotchGlowEffect: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case bottomSweep
-    case borderFlash
-    case both
-    case none
+    case bottomSweep, borderFlash, both, none
 }
 
 public enum NotchHUDStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case classicWings
-    case dynamicDrop
-    case morphSwitcher
-    case minimalPulse
-    case frostedGlass
+    case classicWings, dynamicDrop, morphSwitcher, minimalPulse, frostedGlass
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let raw = try container.decode(String.self)
+        let raw = try decoder.singleValueContainer().decode(String.self)
         self = NotchHUDStyle(rawValue: raw) ?? (raw == "auroraGlow" ? .morphSwitcher : .classicWings)
     }
 }
@@ -230,22 +155,18 @@ public enum NotchHUDStyle: String, Codable, CaseIterable, Equatable, Hashable, S
 public enum NotchColorPalette {
     private static func parseHexValue(_ raw: String) -> UInt32? {
         var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.hasPrefix("#") {
-            cleaned.removeFirst()
-        }
+        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
         guard cleaned.count == 6 else { return nil }
         return UInt32(cleaned, radix: 16)
     }
 
     public static func normalizeHex(_ raw: String) -> String? {
-        guard let value = parseHexValue(raw) else { return nil }
-        return String(format: "#%06X", value)
+        parseHexValue(raw).map { String(format: "#%06X", $0) }
     }
 
     private static func defaultColorPair(for descriptor: InputSourceDescriptor) -> (primary: String, secondary: String) {
         let primaryLang = descriptor.languages.first?.lowercased() ?? ""
         let lowerID = descriptor.id.lowercased()
-
         if primaryLang.hasPrefix("zh") || lowerID.contains("scim") || lowerID.contains("tcim") || lowerID.contains("rime") || lowerID.contains("sogou") {
             return ("#FF9F0A", "#FF5E3A")
         }
@@ -261,42 +182,31 @@ public enum NotchColorPalette {
         return descriptor.isIME ? ("#FF9F0A", "#FF5E3A") : ("#BF5AF2", "#6E56CF")
     }
 
-    public static func defaultHex(for descriptor: InputSourceDescriptor) -> String {
-        defaultColorPair(for: descriptor).primary
-    }
+    public static func defaultHex(for descriptor: InputSourceDescriptor) -> String { defaultColorPair(for: descriptor).primary }
 
     public static func resolvedHex(for descriptor: InputSourceDescriptor, customColors: [String: String]) -> String {
-        if let custom = customColors[descriptor.id], let normalized = normalizeHex(custom) {
-            return normalized
-        }
-        return defaultHex(for: descriptor)
+        customColors[descriptor.id].flatMap(normalizeHex) ?? defaultHex(for: descriptor)
     }
 
     public static func secondaryHex(for descriptor: InputSourceDescriptor, customColors: [String: String]) -> String {
-        if let custom = customColors[descriptor.id],
-           let rgb = rgbComponents(fromHex: custom) {
-            // Derive a harmonious companion gradient stop by deepening and subtly shifting chroma
-            let r2 = max(0.0, min(1.0, rgb.r * 0.72 + 0.08))
-            let g2 = max(0.0, min(1.0, rgb.g * 0.62 + 0.04))
-            let b2 = max(0.0, min(1.0, rgb.b * 0.88 + 0.12))
-            return hexString(r: r2, g: g2, b: b2)
+        if let custom = customColors[descriptor.id], let rgb = rgbComponents(fromHex: custom) {
+            return hexString(
+                r: max(0.0, min(1.0, rgb.r * 0.72 + 0.08)),
+                g: max(0.0, min(1.0, rgb.g * 0.62 + 0.04)),
+                b: max(0.0, min(1.0, rgb.b * 0.88 + 0.12))
+            )
         }
         return defaultColorPair(for: descriptor).secondary
     }
 
     public static func rgbComponents(fromHex hex: String) -> (r: Double, g: Double, b: Double)? {
-        guard let value = parseHexValue(hex) else { return nil }
-        let r = Double((value >> 16) & 0xFF) / 255.0
-        let g = Double((value >> 8) & 0xFF) / 255.0
-        let b = Double(value & 0xFF) / 255.0
-        return (r, g, b)
+        guard let v = parseHexValue(hex) else { return nil }
+        return (Double((v >> 16) & 0xFF) / 255.0, Double((v >> 8) & 0xFF) / 255.0, Double(v & 0xFF) / 255.0)
     }
 
     public static func hexString(r: Double, g: Double, b: Double) -> String {
-        let ri = max(0, min(255, Int((r * 255.0).rounded())))
-        let gi = max(0, min(255, Int((g * 255.0).rounded())))
-        let bi = max(0, min(255, Int((b * 255.0).rounded())))
-        return String(format: "#%02X%02X%02X", ri, gi, bi)
+        let clamp: (Double) -> Int = { max(0, min(255, Int(($0 * 255.0).rounded()))) }
+        return String(format: "#%02X%02X%02X", clamp(r), clamp(g), clamp(b))
     }
 }
 
@@ -327,33 +237,22 @@ public struct NotchHUDSettings: Codable, Equatable, Hashable, Sendable {
         self.isPersistent = isPersistent
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case isEnabled
-        case style
-        case side
-        case size
-        case glowEffect
-        case customSourceColors
-        case isPersistent
-    }
-
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        self.style = try container.decodeIfPresent(NotchHUDStyle.self, forKey: .style) ?? .classicWings
-        self.side = try container.decodeIfPresent(NotchDisplaySide.self, forKey: .side) ?? .both
-        self.size = try container.decodeIfPresent(NotchIndicatorSize.self, forKey: .size) ?? .standard
-        self.glowEffect = try container.decodeIfPresent(NotchGlowEffect.self, forKey: .glowEffect) ?? .bottomSweep
-        self.customSourceColors = try container.decodeIfPresent([String: String].self, forKey: .customSourceColors) ?? [:]
-        self.isPersistent = try container.decodeIfPresent(Bool.self, forKey: .isPersistent) ?? false
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
+            style: try c.decodeIfPresent(NotchHUDStyle.self, forKey: .style) ?? .classicWings,
+            side: try c.decodeIfPresent(NotchDisplaySide.self, forKey: .side) ?? .both,
+            size: try c.decodeIfPresent(NotchIndicatorSize.self, forKey: .size) ?? .standard,
+            glowEffect: try c.decodeIfPresent(NotchGlowEffect.self, forKey: .glowEffect) ?? .bottomSweep,
+            customSourceColors: try c.decodeIfPresent([String: String].self, forKey: .customSourceColors) ?? [:],
+            isPersistent: try c.decodeIfPresent(Bool.self, forKey: .isPersistent) ?? false
+        )
     }
 }
 
 public enum FloatingIndicatorCorner: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
-    case topRight
-    case topLeft
-    case bottomRight
-    case bottomLeft
+    case topRight, topLeft, bottomRight, bottomLeft
 }
 
 public struct FloatingIndicatorSettings: Codable, Equatable, Hashable, Sendable {
@@ -361,51 +260,35 @@ public struct FloatingIndicatorSettings: Codable, Equatable, Hashable, Sendable 
     public var corner: FloatingIndicatorCorner
     public var opacity: Double
 
-    public init(
-        isEnabled: Bool = false,
-        corner: FloatingIndicatorCorner = .topRight,
-        opacity: Double = 0.88
-    ) {
+    public init(isEnabled: Bool = false, corner: FloatingIndicatorCorner = .topRight, opacity: Double = 0.88) {
         self.isEnabled = isEnabled
         self.corner = corner
         self.opacity = min(1.0, max(0.4, opacity))
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case isEnabled
-        case corner
-        case opacity
-    }
-
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            isEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
-            corner: try container.decodeIfPresent(FloatingIndicatorCorner.self, forKey: .corner) ?? .topRight,
-            opacity: try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.88
+            isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
+            corner: try c.decodeIfPresent(FloatingIndicatorCorner.self, forKey: .corner) ?? .topRight,
+            opacity: try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.88
         )
     }
 }
 
 public struct ShortcutModifiers: OptionSet, Codable, Equatable, Hashable, Sendable {
     public let rawValue: UInt32
-
-    public init(rawValue: UInt32) {
-        self.rawValue = rawValue
-    }
-
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let command = ShortcutModifiers(rawValue: 1 << 0)
     public static let option = ShortcutModifiers(rawValue: 1 << 1)
     public static let control = ShortcutModifiers(rawValue: 1 << 2)
     public static let shift = ShortcutModifiers(rawValue: 1 << 3)
 
     public var symbolString: String {
-        var result = ""
-        if contains(.control) { result += "⌃" }
-        if contains(.option) { result += "⌥" }
-        if contains(.shift) { result += "⇧" }
-        if contains(.command) { result += "⌘" }
-        return result
+        (contains(.control) ? "⌃" : "")
+            + (contains(.option) ? "⌥" : "")
+            + (contains(.shift) ? "⇧" : "")
+            + (contains(.command) ? "⌘" : "")
     }
 }
 
@@ -423,48 +306,35 @@ public enum ShortcutKeyFormatter {
         123: "←", 124: "→", 125: "↓", 126: "↑"
     ]
 
-    public static func keyName(for keyCode: UInt16) -> String {
-        keyNames[keyCode] ?? "Key(\(keyCode))"
-    }
-
+    public static func keyName(for keyCode: UInt16) -> String { keyNames[keyCode] ?? "Key(\(keyCode))" }
     public static func format(keyCode: UInt16, modifiers: ShortcutModifiers) -> String {
         modifiers.symbolString + keyName(for: keyCode)
     }
 }
 
 public struct PeekShortcutSettings: Codable, Equatable, Hashable, Sendable {
-    public static let defaultKeyCode: UInt16 = 37 // L
+    public static let defaultKeyCode: UInt16 = 37
     public static let defaultModifiers: ShortcutModifiers = [.control, .option]
 
     public var isEnabled: Bool
     public var keyCode: UInt16
     public var modifiers: ShortcutModifiers
 
-    public init(
-        isEnabled: Bool = false,
-        keyCode: UInt16 = PeekShortcutSettings.defaultKeyCode,
-        modifiers: ShortcutModifiers = PeekShortcutSettings.defaultModifiers
-    ) {
+    public init(isEnabled: Bool = false, keyCode: UInt16 = defaultKeyCode, modifiers: ShortcutModifiers = defaultModifiers) {
         self.isEnabled = isEnabled
         self.keyCode = keyCode
         self.modifiers = modifiers
     }
 
-    public var displayString: String {
-        ShortcutKeyFormatter.format(keyCode: keyCode, modifiers: modifiers)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case isEnabled
-        case keyCode
-        case modifiers
-    }
+    public var displayString: String { ShortcutKeyFormatter.format(keyCode: keyCode, modifiers: modifiers) }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
-        self.keyCode = try container.decodeIfPresent(UInt16.self, forKey: .keyCode) ?? Self.defaultKeyCode
-        self.modifiers = try container.decodeIfPresent(ShortcutModifiers.self, forKey: .modifiers) ?? Self.defaultModifiers
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
+            keyCode: try c.decodeIfPresent(UInt16.self, forKey: .keyCode) ?? Self.defaultKeyCode,
+            modifiers: try c.decodeIfPresent(ShortcutModifiers.self, forKey: .modifiers) ?? Self.defaultModifiers
+        )
     }
 }
 
@@ -485,7 +355,7 @@ public struct DocumentLanguageSettings: Codable, Equatable, Hashable, Sendable {
     public init(
         perDocumentMemoryEnabled: Bool = true,
         autoDetectEnabled: Bool = true,
-        bilingualThreshold: Double = DocumentLanguageSettings.defaultThreshold,
+        bilingualThreshold: Double = defaultThreshold,
         minEffectiveUnits: Double = 15.0,
         enableWord: Bool = true,
         enablePowerPoint: Bool = true,
@@ -504,40 +374,25 @@ public struct DocumentLanguageSettings: Codable, Equatable, Hashable, Sendable {
 
     public func isContentAutoDetectEnabled(for kind: DocumentKind) -> Bool {
         guard autoDetectEnabled, kind.supportsContentAutoDetection else { return false }
-        switch kind {
-        case .microsoftWord:
-            return enableWord
-        case .microsoftPowerPoint:
-            return enablePowerPoint
-        case .googleDocs, .googleSlides:
-            return enableGoogleDocs
-        case .googleSheets:
-            return false
+        return switch kind {
+        case .microsoftWord: enableWord
+        case .microsoftPowerPoint: enablePowerPoint
+        case .googleDocs, .googleSlides: enableGoogleDocs
+        case .googleSheets: false
         }
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case perDocumentMemoryEnabled
-        case autoDetectEnabled
-        case bilingualThreshold
-        case minEffectiveUnits
-        case enableWord
-        case enablePowerPoint
-        case enableGoogleDocs
-        case languageInputSourceOverrides
-    }
-
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            perDocumentMemoryEnabled: try container.decodeIfPresent(Bool.self, forKey: .perDocumentMemoryEnabled) ?? true,
-            autoDetectEnabled: try container.decodeIfPresent(Bool.self, forKey: .autoDetectEnabled) ?? true,
-            bilingualThreshold: try container.decodeIfPresent(Double.self, forKey: .bilingualThreshold) ?? Self.defaultThreshold,
-            minEffectiveUnits: try container.decodeIfPresent(Double.self, forKey: .minEffectiveUnits) ?? 15.0,
-            enableWord: try container.decodeIfPresent(Bool.self, forKey: .enableWord) ?? true,
-            enablePowerPoint: try container.decodeIfPresent(Bool.self, forKey: .enablePowerPoint) ?? true,
-            enableGoogleDocs: try container.decodeIfPresent(Bool.self, forKey: .enableGoogleDocs) ?? true,
-            languageInputSourceOverrides: try container.decodeIfPresent([String: String].self, forKey: .languageInputSourceOverrides) ?? [:]
+            perDocumentMemoryEnabled: try c.decodeIfPresent(Bool.self, forKey: .perDocumentMemoryEnabled) ?? true,
+            autoDetectEnabled: try c.decodeIfPresent(Bool.self, forKey: .autoDetectEnabled) ?? true,
+            bilingualThreshold: try c.decodeIfPresent(Double.self, forKey: .bilingualThreshold) ?? Self.defaultThreshold,
+            minEffectiveUnits: try c.decodeIfPresent(Double.self, forKey: .minEffectiveUnits) ?? 15.0,
+            enableWord: try c.decodeIfPresent(Bool.self, forKey: .enableWord) ?? true,
+            enablePowerPoint: try c.decodeIfPresent(Bool.self, forKey: .enablePowerPoint) ?? true,
+            enableGoogleDocs: try c.decodeIfPresent(Bool.self, forKey: .enableGoogleDocs) ?? true,
+            languageInputSourceOverrides: try c.decodeIfPresent([String: String].self, forKey: .languageInputSourceOverrides) ?? [:]
         )
     }
 }
@@ -546,36 +401,24 @@ public enum BrowserNewTabStrategy: Codable, Equatable, Hashable, Sendable {
     case ignore
     case fixed(inputSourceID: String)
 
-    private enum CodingKeys: String, CodingKey {
-        case type
-        case inputSourceID
-    }
-
-    private enum StrategyType: String, Codable {
-        case ignore
-        case fixed
-    }
+    private enum CodingKeys: String, CodingKey { case type, inputSourceID }
+    private enum Kind: String, Codable { case ignore, fixed }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let type = try container.decode(StrategyType.self, forKey: .type)
-        switch type {
-        case .ignore:
-            self = .ignore
-        case .fixed:
-            let id = try container.decode(String.self, forKey: .inputSourceID)
-            self = .fixed(inputSourceID: id)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(Kind.self, forKey: .type) {
+        case .ignore: self = .ignore
+        case .fixed: self = .fixed(inputSourceID: try c.decode(String.self, forKey: .inputSourceID))
         }
     }
 
     public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
+        var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .ignore:
-            try container.encode(StrategyType.ignore, forKey: .type)
+        case .ignore: try c.encode(Kind.ignore, forKey: .type)
         case .fixed(let id):
-            try container.encode(StrategyType.fixed, forKey: .type)
-            try container.encode(id, forKey: .inputSourceID)
+            try c.encode(Kind.fixed, forKey: .type)
+            try c.encode(id, forKey: .inputSourceID)
         }
     }
 }
@@ -644,55 +487,40 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public static let `default` = AppConfig()
 
-    private enum CodingKeys: String, CodingKey {
-        case version
-        case appLanguage
-        case appRules
-        case urlRules
-        case fallbackStrategy
-        case browserRulesEnabled
-        case browserNewTabStrategy
-        case uiContentAutoDetectEnabled
-        case hasCompletedOnboarding
-        case cjkWorkaroundEnabled
-        case menuBarStyle
-        case typingKeyTriggerEnabled
-        case hideSystemCursorIndicator
-        case hideNativeMenuBarInputIndicator
-        case notchHUD
-        case floatingIndicator
-        case peekShortcut
-        case documentLanguage
-    }
-
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
-        self.appLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
-        self.appRules = try container.decodeIfPresent([AppRule].self, forKey: .appRules) ?? []
-        self.urlRules = try container.decodeIfPresent([URLRule].self, forKey: .urlRules) ?? []
-        self.fallbackStrategy = try container.decodeIfPresent(FallbackStrategy.self, forKey: .fallbackStrategy) ?? .rememberLast
-        self.browserRulesEnabled = try container.decodeIfPresent(Bool.self, forKey: .browserRulesEnabled) ?? true
-        self.browserNewTabStrategy = try container.decodeIfPresent(BrowserNewTabStrategy.self, forKey: .browserNewTabStrategy) ?? .ignore
-        self.uiContentAutoDetectEnabled = try container.decodeIfPresent(Bool.self, forKey: .uiContentAutoDetectEnabled) ?? true
-        // Existing config.json files missing this key belong to upgrading users, so skip automatic onboarding.
-        self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
-        self.cjkWorkaroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .cjkWorkaroundEnabled) ?? true
-        self.menuBarStyle = try container.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle) ?? .minimalIcon
-        self.typingKeyTriggerEnabled = try container.decodeIfPresent(Bool.self, forKey: .typingKeyTriggerEnabled) ?? true
-        self.notchHUD = try container.decodeIfPresent(NotchHUDSettings.self, forKey: .notchHUD) ?? NotchHUDSettings()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedVersion = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        let notch = try c.decodeIfPresent(NotchHUDSettings.self, forKey: .notchHUD) ?? NotchHUDSettings()
+        let hideCursor: Bool
+        let finalVersion: Int
         if decodedVersion < 2 {
-            let legacyHide = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? false
-            self.hideSystemCursorIndicator = self.notchHUD.isEnabled ? true : legacyHide
-            self.version = AppConfig.currentVersion
+            let legacyHide = try c.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? false
+            hideCursor = notch.isEnabled ? true : legacyHide
+            finalVersion = Self.currentVersion
         } else {
-            self.hideSystemCursorIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? true
-            self.version = decodedVersion
+            hideCursor = try c.decodeIfPresent(Bool.self, forKey: .hideSystemCursorIndicator) ?? true
+            finalVersion = decodedVersion
         }
-        self.hideNativeMenuBarInputIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideNativeMenuBarInputIndicator) ?? false
-        self.floatingIndicator = try container.decodeIfPresent(FloatingIndicatorSettings.self, forKey: .floatingIndicator) ?? FloatingIndicatorSettings()
-        self.peekShortcut = try container.decodeIfPresent(PeekShortcutSettings.self, forKey: .peekShortcut) ?? PeekShortcutSettings()
-        self.documentLanguage = try container.decodeIfPresent(DocumentLanguageSettings.self, forKey: .documentLanguage) ?? DocumentLanguageSettings()
+        self.init(
+            version: finalVersion,
+            appLanguage: try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system,
+            appRules: try c.decodeIfPresent([AppRule].self, forKey: .appRules) ?? [],
+            urlRules: try c.decodeIfPresent([URLRule].self, forKey: .urlRules) ?? [],
+            fallbackStrategy: try c.decodeIfPresent(FallbackStrategy.self, forKey: .fallbackStrategy) ?? .rememberLast,
+            browserRulesEnabled: try c.decodeIfPresent(Bool.self, forKey: .browserRulesEnabled) ?? true,
+            browserNewTabStrategy: try c.decodeIfPresent(BrowserNewTabStrategy.self, forKey: .browserNewTabStrategy) ?? .ignore,
+            uiContentAutoDetectEnabled: try c.decodeIfPresent(Bool.self, forKey: .uiContentAutoDetectEnabled) ?? true,
+            hasCompletedOnboarding: try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true,
+            cjkWorkaroundEnabled: try c.decodeIfPresent(Bool.self, forKey: .cjkWorkaroundEnabled) ?? true,
+            menuBarStyle: try c.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle) ?? .minimalIcon,
+            typingKeyTriggerEnabled: try c.decodeIfPresent(Bool.self, forKey: .typingKeyTriggerEnabled) ?? true,
+            hideSystemCursorIndicator: hideCursor,
+            hideNativeMenuBarInputIndicator: try c.decodeIfPresent(Bool.self, forKey: .hideNativeMenuBarInputIndicator) ?? false,
+            notchHUD: notch,
+            floatingIndicator: try c.decodeIfPresent(FloatingIndicatorSettings.self, forKey: .floatingIndicator) ?? FloatingIndicatorSettings(),
+            peekShortcut: try c.decodeIfPresent(PeekShortcutSettings.self, forKey: .peekShortcut) ?? PeekShortcutSettings(),
+            documentLanguage: try c.decodeIfPresent(DocumentLanguageSettings.self, forKey: .documentLanguage) ?? DocumentLanguageSettings()
+        )
     }
 }
 
@@ -717,22 +545,13 @@ public struct InputSourceDescriptor: Equatable, Hashable, Identifiable, Sendable
         self.languages = languages
         self.isInputMode = isInputMode
         self.sourceType = sourceType
-        self.shortBadge = shortBadge ?? BadgeFormatter.shortBadge(
-            id: id,
-            localizedName: localizedName,
-            languages: languages
-        )
+        self.shortBadge = shortBadge ?? BadgeFormatter.shortBadge(id: id, localizedName: localizedName, languages: languages)
     }
 
-    public var isIME: Bool {
-        isInputMode || sourceType.contains("InputMethod")
-    }
+    public var isIME: Bool { isInputMode || sourceType.contains("InputMethod") }
 }
 
-public enum BrowserScriptKind: String, Sendable {
-    case safari
-    case chromium
-}
+public enum BrowserScriptKind: String, Sendable { case safari, chromium }
 
 public struct SupportedBrowser: Equatable, Hashable, Identifiable, Sendable {
     public var id: String { bundleIdentifier }

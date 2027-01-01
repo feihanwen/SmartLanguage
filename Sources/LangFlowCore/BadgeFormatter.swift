@@ -1,151 +1,60 @@
-// Creates short 1-2 letter badges (like EN, 中, あ) for each keyboard input source.
 import Foundation
 
 public enum BadgeFormatter {
-    /// Returns a short badge label for any macOS keyboard layout or input method.
     public static func shortBadge(id: String, localizedName: String, languages: [String] = []) -> String {
         let lowerID = id.lowercased()
         let lowerName = localizedName.lowercased()
-        let normalizedLangs = languages.map { normalizeLanguageTag($0) }
-        let primaryLang = normalizedLangs.first ?? ""
+        let langs = languages.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-").lowercased() }
+        let primary = langs.first ?? ""
 
-        // 1. Third-party & macOS CJK input methods with distinct scripts / modes
-        if lowerID.contains("rime") || lowerID.contains("squirrel") || lowerName.contains("鼠须管") {
-            return "鼠"
-        }
-
-        if isSimplifiedChinese(lowerID: lowerID, lowerName: lowerName, primaryLang: primaryLang, allLangs: normalizedLangs) {
-            return "中"
-        }
-
-        if isTraditionalChinese(lowerID: lowerID, lowerName: lowerName, primaryLang: primaryLang, allLangs: normalizedLangs) {
-            return "繁"
-        }
-
-        if isJapanese(lowerID: lowerID, lowerName: lowerName, primaryLang: primaryLang) {
-            if lowerID.contains("katakana") || lowerName.contains("katakana") || lowerName.contains("片仮") || lowerName.contains("片假") {
-                return "ア"
-            }
-            if lowerID.contains("roman") || lowerName.contains("romaji") || lowerName.contains("alphanumeric") || lowerName.contains("英数") {
-                return "Aあ"
-            }
+        if lowerID.contains("rime") || lowerID.contains("squirrel") || lowerName.contains("鼠须管") { return "鼠" }
+        if isSimplifiedChinese(lowerID: lowerID, lowerName: lowerName, primary: primary, all: langs) { return "中" }
+        if isTraditionalChinese(lowerID: lowerID, lowerName: lowerName, primary: primary, all: langs) { return "繁" }
+        if isJapanese(lowerID: lowerID, lowerName: lowerName, primary: primary) {
+            if lowerID.contains("katakana") || lowerName.contains("katakana") || lowerName.contains("片仮") || lowerName.contains("片假") { return "ア" }
+            if lowerID.contains("roman") || lowerName.contains("romaji") || lowerName.contains("alphanumeric") || lowerName.contains("英数") { return "Aあ" }
             return "あ"
         }
+        if isKorean(lowerID: lowerID, lowerName: lowerName, primary: primary) { return "한" }
+        if primary == "zh" || primary.hasPrefix("zh-") { return "中" }
 
-        if isKorean(lowerID: lowerID, lowerName: lowerName, primaryLang: primaryLang) {
-            return "한"
-        }
-
-        // 2. General Chinese fallback if tagged plain "zh"
-        if primaryLang == "zh" || primaryLang.hasPrefix("zh-") {
-            return "中"
-        }
-
-        // 3. Universal BCP-47 / ISO-639 language code handling covering ALL macOS languages
-        if !primaryLang.isEmpty {
-            let base = primaryLang.split(separator: "-").first.map(String.init) ?? primaryLang
+        if !primary.isEmpty {
+            let base = primary.split(separator: "-").first.map(String.init) ?? primary
             if base != "mul", base != "und", base.count >= 2, base.allSatisfy({ $0.isASCII && $0.isLetter }) {
                 return String(base.prefix(2)).uppercased()
             }
         }
-
-        // 4. Common English / Latin layout names when languages metadata is absent
-        if lowerID.contains(".abc") || lowerName == "abc"
-            || lowerID.contains("us") && lowerID.contains("keylayout")
-            || lowerName.contains("u.s.") || lowerName.contains("british")
-            || lowerName.contains("english") {
+        if lowerID.contains(".abc") || lowerName == "abc" || (lowerID.contains("us") && lowerID.contains("keylayout"))
+            || lowerName.contains("u.s.") || lowerName.contains("british") || lowerName.contains("english") {
             return "EN"
         }
-
-        // 5. Fallback: first 2 letters/characters of localized name
         let filtered = localizedName.filter { $0.isLetter || $0.isNumber }
         return filtered.isEmpty ? "IN" : String(filtered.prefix(2)).uppercased()
     }
 
-    private static func normalizeLanguageTag(_ tag: String) -> String {
-        tag.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "_", with: "-")
-            .lowercased()
+    private static func isSimplifiedChinese(lowerID: String, lowerName: String, primary: String, all: [String]) -> Bool {
+        if lowerID.contains("tcim") || lowerName.contains("traditional") || lowerName.contains("繁")
+            || lowerName.contains("注音") || lowerName.contains("倉頡") || lowerName.contains("速成") { return false }
+        return primary == "zh-hans" || primary.hasPrefix("zh-hans-") || primary == "zh-cn" || primary == "zh-sg"
+            || all.contains("zh-hans") || ["scim", "sogou", "wetype", "wechatinput", "baidu.inputmethod", "qqinput"].contains(where: lowerID.contains)
+            || ["simplified", "简体", "拼音", "五笔", "双拼"].contains(where: lowerName.contains)
     }
 
-    private static func isSimplifiedChinese(
-        lowerID: String,
-        lowerName: String,
-        primaryLang: String,
-        allLangs: [String]
-    ) -> Bool {
-        if lowerID.contains("tcim") || lowerName.contains("traditional") || lowerName.contains("繁") || lowerName.contains("注音") || lowerName.contains("倉頡") || lowerName.contains("速成") {
-            return false
-        }
-        return primaryLang == "zh-hans"
-            || primaryLang.hasPrefix("zh-hans-")
-            || primaryLang == "zh-cn"
-            || primaryLang == "zh-sg"
-            || allLangs.contains("zh-hans")
-            || lowerID.contains("scim")
-            || lowerID.contains("sogou")
-            || lowerID.contains("wetype")
-            || lowerID.contains("wechatinput")
-            || lowerID.contains("baidu.inputmethod")
-            || lowerID.contains("qqinput")
-            || lowerName.contains("simplified")
-            || lowerName.contains("简体")
-            || lowerName.contains("拼音")
-            || lowerName.contains("五笔")
-            || lowerName.contains("双拼")
+    private static func isTraditionalChinese(lowerID: String, lowerName: String, primary: String, all: [String]) -> Bool {
+        primary == "zh-hant" || primary.hasPrefix("zh-hant-") || primary == "zh-tw" || primary == "zh-hk" || primary == "zh-mo"
+            || all.contains("zh-hant") || ["tcim", "zhuyin", "cangjie", "sucheng", "dayi"].contains(where: lowerID.contains)
+            || ["traditional", "繁体", "繁體", "注音", "倉頡", "速成"].contains(where: lowerName.contains)
     }
 
-    private static func isTraditionalChinese(
-        lowerID: String,
-        lowerName: String,
-        primaryLang: String,
-        allLangs: [String]
-    ) -> Bool {
-        return primaryLang == "zh-hant"
-            || primaryLang.hasPrefix("zh-hant-")
-            || primaryLang == "zh-tw"
-            || primaryLang == "zh-hk"
-            || primaryLang == "zh-mo"
-            || allLangs.contains("zh-hant")
-            || lowerID.contains("tcim")
-            || lowerID.contains("zhuyin")
-            || lowerID.contains("cangjie")
-            || lowerID.contains("sucheng")
-            || lowerID.contains("dayi")
-            || lowerName.contains("traditional")
-            || lowerName.contains("繁体")
-            || lowerName.contains("繁體")
-            || lowerName.contains("注音")
-            || lowerName.contains("倉頡")
-            || lowerName.contains("速成")
+    private static func isJapanese(lowerID: String, lowerName: String, primary: String) -> Bool {
+        primary == "ja" || primary.hasPrefix("ja-")
+            || ["kotoeri", "japanese", "atok", "google.inputmethod.japanese"].contains(where: lowerID.contains)
+            || ["hiragana", "katakana", "japanese", "日本語", "平仮名", "片仮名"].contains(where: lowerName.contains)
     }
 
-    private static func isJapanese(lowerID: String, lowerName: String, primaryLang: String) -> Bool {
-        return primaryLang == "ja"
-            || primaryLang.hasPrefix("ja-")
-            || lowerID.contains("kotoeri")
-            || lowerID.contains("japanese")
-            || lowerID.contains("atok")
-            || lowerID.contains("google.inputmethod.japanese")
-            || lowerName.contains("hiragana")
-            || lowerName.contains("katakana")
-            || lowerName.contains("japanese")
-            || lowerName.contains("日本語")
-            || lowerName.contains("平仮名")
-            || lowerName.contains("片仮名")
-    }
-
-    private static func isKorean(lowerID: String, lowerName: String, primaryLang: String) -> Bool {
-        return primaryLang == "ko"
-            || primaryLang.hasPrefix("ko-")
-            || lowerID.contains("korean")
-            || lowerID.contains("hangul")
-            || lowerID.contains("2set")
-            || lowerID.contains("3set")
-            || lowerName.contains("korean")
-            || lowerName.contains("hangul")
-            || lowerName.contains("한글")
-            || lowerName.contains("두벌식")
-            || lowerName.contains("세벌식")
+    private static func isKorean(lowerID: String, lowerName: String, primary: String) -> Bool {
+        primary == "ko" || primary.hasPrefix("ko-")
+            || ["korean", "hangul", "2set", "3set"].contains(where: lowerID.contains)
+            || ["korean", "hangul", "한글", "두벌식", "세벌식"].contains(where: lowerName.contains)
     }
 }
