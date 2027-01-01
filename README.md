@@ -8,7 +8,7 @@
 
 按应用、按网页、按文档正文自动切换输入法，搭配灵动刘海提示。
 
-纯原生 Swift · **~10 MB 内存 · 0.1% CPU · 0% GPU** · 100% 本地无遥测
+纯原生 Swift · **~10 MB 内存 · 0 空闲唤醒 · 0.1% CPU · 0% GPU** · 2.3 MB DMG · 100% 本地无遥测
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
@@ -45,6 +45,14 @@
 
 ---
 
+## 性能与工程特性
+
+- **极致轻量**：v1.3 实测常驻物理内存 **`~10 MB`**（较上一版降低 63%），**`0`** 空闲唤醒、**`0`** 常驻子进程，安装包仅 **`2.3 MB` DMG**（`.app` **`3.3 MB`**）。
+- **微秒级切换引擎**：核心热路径较旧版提速 **72×–863×**（规则解析 `0.65 µs`、URL 匹配 `0.85 µs`、单遍 UTF-8 文档语言分析 `12.2 µs` / ~1,500 字）；独立线程运行 `CGEventTap`，按键回调零 IPC。
+- **Swift 6 并发安全与配置保护**：`0` 处 `nonisolated(unsafe)`，内置 106 项单元与属性回归测试（`./scripts/test.sh` · `./scripts/baseline.sh`）；遇到损坏的 JSON 配置时自动备份 `.bak` 避免静默覆盖。
+
+---
+
 ## 安装
 
 **方式一：一行命令安装（推荐，零依赖、免右键拦截）**
@@ -72,7 +80,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 安装后，在「系统设置 → 隐私与安全性 → 辅助功能」中授予权限即可使用。
 
-> **源码构建**：`./scripts/bundle.sh`（需 Xcode 16+ / Swift 6）
+> **源码构建与测试**：`./scripts/bundle.sh` · `./scripts/test.sh`（需 Swift 6 / Xcode 16+ 或 Command Line Tools）
 
 ## 隐私
 

@@ -8,7 +8,7 @@
 
 アプリ・Webサイト・書類の本文言語に応じて入力ソースを自動切替。ノッチ HUD 付き。
 
-ネイティブ Swift · **メモリ約 10 MB · CPU 0.1% · GPU 0%** · 完全ローカル・テレメトリなし
+ネイティブ Swift · **メモリ約 10 MB · アイドル復帰 0 · CPU 0.1% · GPU 0%** · 2.3 MB DMG · 完全ローカル・テレメトリなし
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
@@ -45,6 +45,14 @@
 
 ---
 
+## パフォーマンスと信頼性
+
+- **圧倒的な軽量設計**：v1.3 では常駐メモリ **`~10 MB`**（前版比 -63%）、アイドル時の復帰 **`0`**、常駐ヘルパー子プロセス **`0`**、配布 DMG **`2.3 MB`**（`.app` **`3.3 MB`**）を実現。
+- **マイクロ秒級の切り替えエンジン**：主要ホットパスを **72×–863×** 高速化（ルール解決 `0.65 µs`、URL マッチ `0.85 µs`、シングルパス UTF-8 書類言語判定 `12.2 µs` / 約 1,500 文字）。専用スレッドの `CGEventTap` によりキー入力コールバックは完全ゼロ IPC。
+- **Swift 6 並行処理の安全性と設定保護**：`nonisolated(unsafe)` は `0` 件、106 件のユニット／プロパティテスト（`./scripts/test.sh` · `./scripts/baseline.sh`）を同梱。破損した JSON 設定は自動で `.bak` に退避し、静かな上書きを防ぎます。
+
+---
+
 ## インストール
 
 **方法 1：ワンライナー（推奨・依存なし・Gatekeeper 回避）**
@@ -72,7 +80,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 インストール後、「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を許可すれば利用開始できます。
 
-> **ソースからビルド**：`./scripts/bundle.sh`（Xcode 16+ / Swift 6 が必要）
+> **ソースからビルド・テスト**：`./scripts/bundle.sh` · `./scripts/test.sh`（Swift 6 / Xcode 16+ または Command Line Tools が必要）
 
 ## プライバシー
 

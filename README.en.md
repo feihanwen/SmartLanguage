@@ -8,7 +8,7 @@
 
 Auto-switch keyboard input source by app, website, and document language — with a Dynamic Notch HUD.
 
-Native Swift · **~10 MB RAM · 0.1% CPU · 0% GPU** · 100% local, zero telemetry
+Native Swift · **~10 MB RAM · 0 Idle Wakeups · 0.1% CPU · 0% GPU** · 2.3 MB DMG · 100% local, zero telemetry
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
@@ -45,6 +45,14 @@ Native Swift · **~10 MB RAM · 0.1% CPU · 0% GPU** · 100% local, zero telemet
 
 ---
 
+## Performance & Reliability
+
+- **Extremely lightweight**: v1.3 uses **`~10 MB`** resident physical memory (down 63%), **`0`** idle wakeups, and **`0`** persistent helper subprocesses — shipped in a **`2.3 MB` DMG** (**`3.3 MB`** `.app`).
+- **Microsecond switching engine**: **72×–863×** faster core hot paths (`0.65 µs` rule resolution, `0.85 µs` URL matching, `12.2 µs` single-pass UTF-8 document language analysis per ~1,500 chars), plus a dedicated-thread `CGEventTap` with zero IPC in the keystroke callback.
+- **Swift 6 concurrency safety & config protection**: zero `nonisolated(unsafe)`, 106 unit & property-based tests (`./scripts/test.sh` · `./scripts/baseline.sh`), and automatic `.bak` backup on malformed JSON configs.
+
+---
+
 ## Install
 
 **Option 1: One-line command (Recommended — zero dependencies, skips Gatekeeper)**
@@ -72,7 +80,7 @@ If macOS blocks first launch, run `xattr -cr /Applications/SmartLanguage.app`. U
 
 After installing, grant **Accessibility** permission in *System Settings → Privacy & Security*.
 
-> **Build from source**: `./scripts/bundle.sh` (requires Xcode 16+ / Swift 6)
+> **Build & test from source**: `./scripts/bundle.sh` · `./scripts/test.sh` (requires Swift 6 / Xcode 16+ or Command Line Tools)
 
 ## Privacy
 

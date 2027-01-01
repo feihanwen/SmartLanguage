@@ -8,7 +8,7 @@
 
 앱·웹사이트·문서 본문 언어에 맞춰 입력 소스를 자동 전환하며 노치 HUD를 제공합니다.
 
-네이티브 Swift · **메모리 ~10 MB · CPU 0.1% · GPU 0%** · 100% 로컬, 텔레메트리 없음
+네이티브 Swift · **메모리 ~10 MB · 유휴 깨움 0 · CPU 0.1% · GPU 0%** · 2.3 MB DMG · 100% 로컬, 텔레메트리 없음
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
@@ -45,6 +45,14 @@
 
 ---
 
+## 성능 및 안정성
+
+- **극한의 경량화**: v1.3 기준 상주 메모리 **`~10 MB`**(이전 대비 63% 절감), 유휴 깨움 **`0`**, 상주 보조 프로세스 **`0`**, **`2.3 MB` DMG**(`.app` **`3.3 MB`**).
+- **마이크로초급 전환 엔진**: 핵심 핫패스 **72×–863×** 가속(규칙 해석 `0.65 µs`, URL 매칭 `0.85 µs`, 단일 패스 UTF-8 문서 언어 분석 `12.2 µs` / 약 1,500자). 전용 스레드 `CGEventTap`으로 키 입력 콜백 내 IPC 제로.
+- **Swift 6 동시성 안전성 및 설정 보호**: `nonisolated(unsafe)` `0`건, 106개의 단위·속성 기반 테스트(`./scripts/test.sh` · `./scripts/baseline.sh`) 포함, 손상된 JSON 설정은 자동 `.bak` 백업으로 덮어쓰기 방지.
+
+---
+
 ## 설치
 
 **방법 1: 한 줄 명령어 (권장 — 의존성 없음, Gatekeeper 생략)**
@@ -72,7 +80,7 @@ brew install --cask feihanwen/tap/smartlanguage
 
 설치 후 *시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용* 권한을 허용하면 바로 사용할 수 있습니다.
 
-> **소스에서 빌드**: `./scripts/bundle.sh` (Xcode 16+ / Swift 6 필요)
+> **소스에서 빌드 및 테스트**: `./scripts/bundle.sh` · `./scripts/test.sh` (Swift 6 / Xcode 16+ 또는 Command Line Tools 필요)
 
 ## 개인정보 보호
 
