@@ -18,7 +18,7 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 CODESIGN_HARDENED_RUNTIME="${CODESIGN_HARDENED_RUNTIME:-auto}"
 
-BUILD_CMD=(swift build -c release)
+BUILD_CMD=(swift build -c release -Xlinker -dead_strip)
 BIN_PATH_CMD=(swift build -c release --show-bin-path)
 if [[ "${#SWIFT_SCRATCH_FLAGS[@]}" -gt 0 ]]; then
     BUILD_CMD+=("${SWIFT_SCRATCH_FLAGS[@]}")
@@ -59,14 +59,10 @@ rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/${APP_NAME}"
+strip -x "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
-# Copy SwiftPM resource bundle and top-level .lproj folders so localization works everywhere
-for bundle in "${RESOURCE_BUNDLE_PATH}" "${BIN_DIR}/LangFlowCore_LangFlowCore.bundle"; do
-    if [[ -d "${bundle}" ]]; then
-        cp -R "${bundle}" "${RESOURCES_DIR}/"
-    fi
-done
+# Copy top-level .lproj folders only (L10n resolves Bundle.main directly; avoids duplicate SwiftPM bundle).
 for lproj in "${PROJECT_DIR}/Sources/LangFlowCore/Resources/"*.lproj; do
     if [[ -d "${lproj}" ]]; then
         cp -R "${lproj}" "${RESOURCES_DIR}/"
@@ -140,10 +136,52 @@ for (name, px) in specs {
     }
 
     NSGraphicsContext.restoreGraphicsState()
-    let data = rep.representation(using: .png, properties: [:])!
-    try! data.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+    if let cg = rep.cgImage,
+       let dest = CGImageDestinationCreateWithURL(
+           URL(fileURLWithPath: outDir).appendingPathComponent(name) as CFURL,
+           "public.png" as CFString,
+           1,
+           nil
+       ) {
+        CGImageDestinationAddImage(dest, cg, [kCGImagePropertyHasAlpha: true] as CFDictionary)
+        CGImageDestinationFinalize(dest)
+    } else if let data = rep.representation(using: .png, properties: [:]) {
+        try! data.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+    }
 }
 SWIFT
+python3 - "${ICONSET_DIR}" <<'PY'
+import pathlib, struct, sys, zlib
+for png in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
+    data = png.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        continue
+    pos = 8
+    chunks = []
+    idat = bytearray()
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos:pos+4])[0]
+        ctype = data[pos+4:pos+8]
+        cdata = data[pos+8:pos+8+length]
+        pos += 12 + length
+        if ctype == b"IDAT":
+            idat.extend(cdata)
+        elif ctype not in (b"iCCP", b"eXIf", b"tEXt", b"iTXt", b"zTXt", b"pHYs", b"tIME", b"gAMA", b"cHRM", b"sRGB"):
+            chunks.append((ctype, cdata))
+    if not idat:
+        continue
+    raw = zlib.decompress(bytes(idat))
+    comp = zlib.compress(raw, level=9)
+    out = bytearray(b"\x89PNG\r\n\x1a\n")
+    inserted = False
+    for ctype, cdata in chunks:
+        if ctype == b"IEND" and not inserted:
+            out += struct.pack(">I", len(comp)) + b"IDAT" + comp + struct.pack(">I", zlib.crc32(b"IDAT" + comp) & 0xffffffff)
+            inserted = True
+        out += struct.pack(">I", len(cdata)) + ctype + cdata + struct.pack(">I", zlib.crc32(ctype + cdata) & 0xffffffff)
+    if len(out) < len(data):
+        png.write_bytes(out)
+PY
 iconutil -c icns "${ICONSET_DIR}" -o "${RESOURCES_DIR}/AppIcon.icns"
 rm -rf "${ICONSET_DIR}"
 
