@@ -179,6 +179,7 @@ final class NotchCanvasView: NSView {
         gv.wantsLayer = true
         gv.layer?.masksToBounds = true
         addSubview(gv, positioned: .below, relativeTo: subviews.first)
+        gv.layer?.zPosition = -10
         glassView = gv
         return gv
     }

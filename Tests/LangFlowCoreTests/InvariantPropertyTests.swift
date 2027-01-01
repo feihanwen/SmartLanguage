@@ -415,4 +415,24 @@ struct InvariantPropertyTests {
         let pureNoise = "first.last@example.org  jane_doe+tag@sub.company.co.uk  https://example.com/docs/path?v=2  www.github.com/apple/swift  123456"
         #expect(DocumentLanguageAnalyzer.analyze(text: pureNoise, threshold: 0.70) == .insufficientText)
     }
+
+    @Test("RuleStore backs up corrupt JSON before falling back to defaults")
+    func ruleStoreBacksUpCorruptJSON() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let configURL = tempDir.appendingPathComponent("config.json")
+        let corruptBytes = Data("{ \"appRules\": [ invalid json".utf8)
+        try corruptBytes.write(to: configURL)
+
+        let store = RuleStore(configURL: configURL)
+        #expect(store.load() == .default)
+
+        let entries = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
+        let backups = entries.filter { $0.pathExtension == "bak" }
+        #expect(backups.count == 1)
+        let backedUpData = try Data(contentsOf: backups[0])
+        #expect(backedUpData == corruptBytes)
+    }
 }

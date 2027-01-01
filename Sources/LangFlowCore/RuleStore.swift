@@ -53,11 +53,19 @@ public final class RuleStore: Sendable {
 
     private func readJSON<T: Decodable>(from url: URL, default fallback: T) -> T {
         guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(T.self, from: data) else {
+              let data = try? Data(contentsOf: url) else {
             return fallback
         }
-        return decoded
+        if let decoded = try? JSONDecoder().decode(T.self, from: data) {
+            return decoded
+        }
+        if !data.isEmpty {
+            let backupURL = url
+                .deletingPathExtension()
+                .appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970)).bak")
+            try? FileManager.default.copyItem(at: url, to: backupURL)
+        }
+        return fallback
     }
 
     @discardableResult

@@ -10,7 +10,7 @@ cd "${PROJECT_DIR}"
 APP_BUNDLE="${PROJECT_DIR}/dist/SmartLanguage.app"
 APP_BIN="${APP_BUNDLE}/Contents/MacOS/SmartLanguage"
 RESOURCES_DIR="${APP_BUNDLE}/Contents/Resources"
-DMG_PATH="${PROJECT_DIR}/dist/SmartLanguage_v1.2.3_arm64.dmg"
+DMG_PATH="${PROJECT_DIR}/dist/SmartLanguage_v1.3_arm64.dmg"
 
 measure_seconds() {
     python3 -c '
