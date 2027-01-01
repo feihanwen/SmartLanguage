@@ -1,7 +1,7 @@
-// Starts the menu-bar app, keeps only one copy running, and cleans up on quit.
 import AppKit
 import Darwin
 import Foundation
+import LangFlowCore
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -13,60 +13,59 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminationSignalSources: [DispatchSourceSignal] = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        // Single-instance guard
-        if let bundleID = Bundle.main.bundleIdentifier,
+        let isolated = RuntimeIsolation.isIsolatedVerification
+        if !isolated,
+           let bundleID = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
             NSApplication.shared.terminate(nil)
             return
         }
 
-        // Prevent macOS App Nap from throttling background event monitors and notifications
         activityToken = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "SmartLanguage input focus monitoring and HUD"
+            options: .userInitiatedAllowingIdleSystemSleep,
+            reason: "SmartLanguage input focus monitoring"
         )
 
-        // Menu-bar-only app (no Dock icon)
         NSApplication.shared.setActivationPolicy(.accessory)
         installMinimalEditMenu()
 
-        let coordinator = SwitchCoordinator()
+        let store: RuleStore
+        if isolated {
+            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("SmartLanguageVerify-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            store = RuleStore(configURL: tempDir.appendingPathComponent("config.json"))
+        } else {
+            store = RuleStore()
+        }
+
+        let coordinator = SwitchCoordinator(ruleStore: store)
         let onboardingController = OnboardingWindowController(coordinator: coordinator)
         let settingsController = SettingsWindowController(coordinator: coordinator) { [weak onboardingController] in
             onboardingController?.showOnboarding()
         }
-        onboardingController.onVisibilityChanged = { [weak self] in
-            self?.updateDockVisibility()
-        }
-        settingsController.onVisibilityChanged = { [weak self] in
-            self?.updateDockVisibility()
-        }
-        let menuBarController = MenuBarController(coordinator: coordinator) { [weak settingsController] in
-            settingsController?.showSettings()
-        }
+        onboardingController.onVisibilityChanged = { [weak self] in self?.updateDockVisibility() }
+        settingsController.onVisibilityChanged = { [weak self] in self?.updateDockVisibility() }
 
         self.coordinator = coordinator
         self.onboardingWindowController = onboardingController
         self.settingsWindowController = settingsController
-        self.menuBarController = menuBarController
+        if !isolated {
+            self.menuBarController = MenuBarController(coordinator: coordinator) { [weak settingsController] in
+                settingsController?.showSettings()
+            }
+        }
         installTerminationSignalHandlers()
 
-        if !coordinator.config.hasCompletedOnboarding {
+        if !isolated && !coordinator.config.hasCompletedOnboarding {
             onboardingController.showOnboarding()
         }
     }
 
     private func updateDockVisibility() {
-        let shouldShowInDock = (onboardingWindowController?.isVisible == true)
-            || (settingsWindowController?.isVisible == true)
-        let targetPolicy: NSApplication.ActivationPolicy = shouldShowInDock ? .regular : .accessory
-        if NSApp.activationPolicy() != targetPolicy {
-            NSApp.setActivationPolicy(targetPolicy)
-        }
-        if shouldShowInDock {
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        let shouldShow = (onboardingWindowController?.isVisible == true) || (settingsWindowController?.isVisible == true)
+        let target: NSApplication.ActivationPolicy = shouldShow ? .regular : .accessory
+        if NSApp.activationPolicy() != target { NSApp.setActivationPolicy(target) }
+        if shouldShow { NSApp.activate(ignoringOtherApps: true) }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
@@ -82,7 +81,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installTerminationSignalHandlers() {
-        for sig in [SIGTERM, SIGINT] {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
@@ -105,10 +104,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Provides standard Cmd+C/V/X/A/Z shortcuts inside SwiftUI TextFields for LSUIElement apps.
     private func installMinimalEditMenu() {
         let mainMenu = NSMenu()
-
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Quit SmartLanguage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -126,7 +123,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
-
         NSApplication.shared.mainMenu = mainMenu
     }
 }

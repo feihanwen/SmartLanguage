@@ -1,8 +1,6 @@
-// Caches document language detection results in memory to avoid repeating slow scans.
 import Foundation
 import LangFlowCore
 
-/// One saved document language check result.
 public struct CachedDocumentDetection: Equatable, Sendable {
     public let contextKey: String
     public let outcome: DocumentLanguageOutcome
@@ -30,7 +28,6 @@ public struct CachedDocumentDetection: Equatable, Sendable {
 
 extension CachedDocumentDetection: TimestampedDetectionEntry {}
 
-/// Keeps recent document detection results and prevents duplicate background checks.
 @MainActor
 public final class DocumentDetectionCache {
     private let extractor: DocumentContentExtractor
@@ -41,26 +38,13 @@ public final class DocumentDetectionCache {
         self.storage = DetectionCacheStorage(maxEntries: maxEntries)
     }
 
-    public func cachedResult(for key: String) -> CachedDocumentDetection? {
-        storage.cachedResult(for: key)
-    }
-
-    public func isInFlight(for key: String) -> Bool {
-        storage.isInFlight(for: key)
-    }
+    public func cachedResult(for key: String) -> CachedDocumentDetection? { storage.cachedResult(for: key) }
+    public func isInFlight(for key: String) -> Bool { storage.isInFlight(for: key) }
 
     public func shouldPreheat(for key: String) -> Bool {
-        if storage.isInFlight(for: key) {
-            return false
-        }
-        guard let existing = storage.cachedResult(for: key) else {
-            return true
-        }
-        // Allow re-trying blank/tiny documents after 5 seconds (e.g. after user pastes content)
-        if case .insufficientText = existing.outcome,
-           Date().timeIntervalSince(existing.timestamp) >= 5.0 {
-            return true
-        }
+        guard !storage.isInFlight(for: key) else { return false }
+        guard let existing = storage.cachedResult(for: key) else { return true }
+        if case .insufficientText = existing.outcome, Date().timeIntervalSince(existing.timestamp) >= 5.0 { return true }
         return false
     }
 
@@ -76,47 +60,29 @@ public final class DocumentDetectionCache {
         let key = identity.contextKey
         guard settings.isContentAutoDetectEnabled(for: identity.kind) else { return }
         if !force && !shouldPreheat(for: key) {
-            if let existing = storage.cachedResult(for: key) {
-                onComplete(existing)
-            }
+            if let existing = storage.cachedResult(for: key) { onComplete(existing) }
             return
         }
 
         storage.cancelInFlight(for: key)
         let token = storage.allocateToken()
-
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             let sample = await self.extractor.extractSample(identity: identity, browser: browser, pid: pid)
-            let outcome = DocumentLanguageAnalyzer.analyze(
-                text: sample.text,
-                threshold: settings.bilingualThreshold,
-                minUnits: settings.minEffectiveUnits,
-                isTitleOnly: sample.isTitleOnly
-            )
-            let resolvedID = resolveDetectedInputSourceID(
-                for: outcome,
-                availableSources: availableSources,
-                settings: settings
-            )
+            let outcome = DocumentLanguageAnalyzer.analyze(text: sample.text, threshold: settings.bilingualThreshold, minUnits: settings.minEffectiveUnits, isTitleOnly: sample.isTitleOnly)
             let result = CachedDocumentDetection(
                 contextKey: key,
                 outcome: outcome,
                 source: sample.source,
-                resolvedInputSourceID: resolvedID,
-                browserJSBlocked: sample.browserJSBlocked,
-                timestamp: Date()
+                resolvedInputSourceID: resolveDetectedInputSourceID(for: outcome, availableSources: availableSources, settings: settings),
+                browserJSBlocked: sample.browserJSBlocked
             )
-
             if !Task.isCancelled {
-                if self.storage.complete(for: key, token: token, result: result) {
-                    onComplete(result)
-                }
+                if self.storage.complete(for: key, token: token, result: result) { onComplete(result) }
             } else {
                 self.storage.finishCancelled(for: key, token: token)
             }
         }
-
         storage.startTask(for: key, token: token, task: task)
     }
 
@@ -124,11 +90,6 @@ public final class DocumentDetectionCache {
         await storage.awaitIfInFlight(for: key, timeoutMs: timeoutMs)
     }
 
-    public func invalidate(for key: String) {
-        storage.invalidate(for: key)
-    }
-
-    public func invalidateAll() {
-        storage.invalidateAll()
-    }
+    public func invalidate(for key: String) { storage.invalidate(for: key) }
+    public func invalidateAll() { storage.invalidateAll() }
 }

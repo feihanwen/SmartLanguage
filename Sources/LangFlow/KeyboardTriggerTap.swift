@@ -1,4 +1,3 @@
-// Captures global keyboard events on a dedicated background thread to switch input sources before the first key is typed.
 import ApplicationServices
 import Carbon
 import Foundation
@@ -6,12 +5,12 @@ import LangFlowCore
 import os
 
 private struct KeyboardTapFastState: Sendable {
-    public var isTrusted: Bool = false
-    public var isSecureInput: Bool = false
-    public var suppressPeekShortcut: Bool = false
-    public var peekShortcut: PeekShortcutSettings = PeekShortcutSettings()
-    public var shouldInterceptFirstPrintableKey: Bool = false
-    public var shouldNotifyConfirmedTyping: Bool = false
+    var isTrusted = false
+    var isSecureInput = false
+    var suppressPeekShortcut = false
+    var peekShortcut = PeekShortcutSettings()
+    var shouldInterceptFirstPrintableKey = false
+    var shouldNotifyConfirmedTyping = false
 }
 
 private struct BufferedKeyEvent: Sendable {
@@ -22,7 +21,7 @@ private struct BufferedKeyEvent: Sendable {
 
 private struct TapSharedState {
     var fast = KeyboardTapFastState()
-    var isBuffering: Bool = false
+    var isBuffering = false
     var bufferingStartedUptime: TimeInterval = 0
     var bufferedEvents: [BufferedKeyEvent] = []
 }
@@ -30,12 +29,10 @@ private struct TapSharedState {
 private struct TapRuntimeState: @unchecked Sendable {
     var eventTap: CFMachPort?
     var runLoop: CFRunLoop?
-    var isStopped: Bool = false
-    var isStarted: Bool = false
+    var isStopped = false
+    var isStarted = false
 }
 
-/// Runs a `CGEventTap` on a dedicated high-priority `Thread` + `CFRunLoop` completely isolated
-/// from the main thread, performing zero IPC inside the event callback.
 private final class TapThreadWorker: @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.langflow.app", category: "keytap")
     private static let replayMagicTag: Int64 = 0x4C46_5250_4C59_0001
@@ -55,56 +52,45 @@ private final class TapThreadWorker: @unchecked Sendable {
     }
 
     var isRunning: Bool {
-        runtimeState.withLock { state in
-            guard !state.isStopped, let tap = state.eventTap else { return false }
+        runtimeState.withLock { s in
+            guard !s.isStopped, let tap = s.eventTap else { return false }
             return CFMachPortIsValid(tap) && CGEvent.tapIsEnabled(tap: tap)
         }
     }
 
-    var isStarting: Bool {
-        runtimeState.withLock { !$0.isStopped && !$0.isStarted }
-    }
+    var isStarting: Bool { runtimeState.withLock { !$0.isStopped && !$0.isStarted } }
 
     var isAliveOrStarting: Bool {
-        runtimeState.withLock { state in
-            guard !state.isStopped else { return false }
-            if !state.isStarted { return true }
-            guard let tap = state.eventTap else { return false }
-            return CFMachPortIsValid(tap)
+        runtimeState.withLock { s in
+            guard !s.isStopped else { return false }
+            if !s.isStarted { return true }
+            return s.eventTap.map(CFMachPortIsValid) ?? false
         }
     }
 
     func setTapEnabled(_ enabled: Bool) -> Bool {
-        runtimeState.withLock { state in
-            guard !state.isStopped, let tap = state.eventTap, CFMachPortIsValid(tap) else {
-                return false
-            }
+        runtimeState.withLock { s in
+            guard !s.isStopped, let tap = s.eventTap, CFMachPortIsValid(tap) else { return false }
             CGEvent.tapEnable(tap: tap, enable: enabled)
             return true
         }
     }
 
     func start() {
-        let thread = Thread { [self] in
-            self.runThreadLoop()
-        }
+        let thread = Thread { [self] in self.runThreadLoop() }
         thread.name = "com.langflow.keytap"
         thread.qualityOfService = .userInteractive
         thread.start()
     }
 
     func stop() {
-        let handles = runtimeState.withLock { state -> UncheckedSendableBox<(CFMachPort?, CFRunLoop?)> in
-            state.isStopped = true
-            return UncheckedSendableBox(value: (state.eventTap, state.runLoop))
+        let handles = runtimeState.withLock { s -> UncheckedSendableBox<(CFMachPort?, CFRunLoop?)> in
+            s.isStopped = true
+            return UncheckedSendableBox(value: (s.eventTap, s.runLoop))
         }
-        if let tap = handles.value.0, CFMachPortIsValid(tap) {
-            CGEvent.tapEnable(tap: tap, enable: false)
-        }
+        if let tap = handles.value.0, CFMachPortIsValid(tap) { CGEvent.tapEnable(tap: tap, enable: false) }
         if let runLoop = handles.value.1 {
-            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
-                CFRunLoopStop(runLoop)
-            }
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) { CFRunLoopStop(runLoop) }
             CFRunLoopWakeUp(runLoop)
         }
     }
@@ -116,47 +102,40 @@ private final class TapThreadWorker: @unchecked Sendable {
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
-            guard let userInfo else {
-                return Unmanaged.passUnretained(event)
-            }
-            let worker = Unmanaged<TapThreadWorker>.fromOpaque(userInfo).takeUnretainedValue()
-            return worker.handleEventOnTapThread(type: type, event: event)
+            guard let userInfo else { return Unmanaged.passUnretained(event) }
+            return Unmanaged<TapThreadWorker>.fromOpaque(userInfo).takeUnretainedValue().handleEventOnTapThread(type: type, event: event)
         }
 
-        let alreadyStopped = runtimeState.withLock { $0.isStopped }
-        guard !alreadyStopped else { return }
-
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: callback,
-            userInfo: refcon
-        ) else {
+        guard !runtimeState.withLock({ $0.isStopped }),
+              let port = CGEvent.tapCreate(
+                  tap: .cgSessionEventTap,
+                  place: .headInsertEventTap,
+                  options: .defaultTap,
+                  eventsOfInterest: mask,
+                  callback: callback,
+                  userInfo: refcon
+              ) else {
             runtimeState.withLock { $0.isStarted = true }
-            Self.logger.error("Failed to create CGEventTap on dedicated thread")
+            Self.logger.error("Failed to create CGEventTap")
             return
         }
 
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
             CFMachPortInvalidate(port)
             runtimeState.withLock { $0.isStarted = true }
-            Self.logger.error("Failed to create CFRunLoopSource for KeyboardTriggerTap")
             return
         }
 
         let currentRunLoop = CFRunLoopGetCurrent()
         let portBox = UncheckedSendableBox(value: port)
-        let runLoopBox = UncheckedSendableBox(value: currentRunLoop)
-        let shouldRun = runtimeState.withLock { state -> Bool in
-            guard !state.isStopped else { return false }
-            state.eventTap = portBox.value
-            state.runLoop = runLoopBox.value
-            state.isStarted = true
+        let loopBox = UncheckedSendableBox(value: currentRunLoop)
+        let shouldRun = runtimeState.withLock { s -> Bool in
+            guard !s.isStopped else { return false }
+            s.eventTap = portBox.value
+            s.runLoop = loopBox.value
+            s.isStarted = true
             return true
         }
-
         guard shouldRun else {
             CFMachPortInvalidate(port)
             return
@@ -164,75 +143,52 @@ private final class TapThreadWorker: @unchecked Sendable {
 
         CFRunLoopAddSource(currentRunLoop, source, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
-        Self.logger.info("KeyboardTriggerTap started on dedicated background thread")
-
-        if !runtimeState.withLock({ $0.isStopped }) {
-            CFRunLoopRun()
-        }
+        if !runtimeState.withLock({ $0.isStopped }) { CFRunLoopRun() }
 
         CFRunLoopRemoveSource(currentRunLoop, source, .commonModes)
         CGEvent.tapEnable(tap: port, enable: false)
         CFMachPortInvalidate(port)
-        runtimeState.withLock { state in
-            state.eventTap = nil
-            state.runLoop = nil
-            state.isStopped = true
+        runtimeState.withLock { s in
+            s.eventTap = nil
+            s.runLoop = nil
+            s.isStopped = true
         }
     }
 
     private func disableTapImmediately() {
-        runtimeState.withLock { state in
-            if let tap = state.eventTap, CFMachPortIsValid(tap) {
-                CGEvent.tapEnable(tap: tap, enable: false)
-            }
+        runtimeState.withLock { s in
+            if let tap = s.eventTap, CFMachPortIsValid(tap) { CGEvent.tapEnable(tap: tap, enable: false) }
         }
     }
 
-    /// Runs synchronously on the dedicated `com.langflow.keytap` thread.
-    /// Strict invariant: ZERO IPC (no AX, no Carbon HIToolbox, no WindowServer, no MainActor wait).
     private func handleEventOnTapThread(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout {
             disableTapImmediately()
             let drained = drainBufferLocked()
             let owner = self.owner
-            Task { @MainActor in
-                owner?.handleTapDisabledByTimeout(worker: self, drainedEvents: drained)
-            }
+            Task { @MainActor in owner?.handleTapDisabledByTimeout(worker: self, drainedEvents: drained) }
             return Unmanaged.passUnretained(event)
         }
-
         if type == .tapDisabledByUserInput {
             let drained = drainBufferLocked()
             let owner = self.owner
-            Task { @MainActor in
-                owner?.handleTapDisabledByUserInput(worker: self, drainedEvents: drained)
-            }
+            Task { @MainActor in owner?.handleTapDisabledByUserInput(worker: self, drainedEvents: drained) }
             return Unmanaged.passUnretained(event)
         }
-
-        // Always pass replayed synthetic events straight through to prevent loops
         if event.getIntegerValueField(.eventSourceUserData) == Self.replayMagicTag {
             return Unmanaged.passUnretained(event)
-        }
-
-        enum FastAction {
-            case passThrough
-            case revokeAndPassThrough
-            case consumeForPeek
-            case notifyBrowserCloseAndPassThrough
-            case notifyManualSwitchAndPassThrough
-            case notifyConfirmedTypingAndPassThrough
-            case swallowWhileBuffering
-            case flushStuckBuffer([BufferedKeyEvent])
-            case flushOverflowBuffer([BufferedKeyEvent])
-            case interceptFirstPrintableKey(keyCode: UInt16, flags: CGEventFlags)
         }
 
         let isKeyDown = (type == .keyDown)
         let isKeyUp = (type == .keyUp)
         let isFlagsChanged = (type == .flagsChanged)
-        guard isKeyDown || isKeyUp || isFlagsChanged else {
-            return Unmanaged.passUnretained(event)
+        guard isKeyDown || isKeyUp || isFlagsChanged else { return Unmanaged.passUnretained(event) }
+
+        enum FastAction {
+            case passThrough, revokeAndPassThrough, consumeForPeek, notifyBrowserClose
+            case notifyManualSwitch, notifyConfirmedTyping, swallowWhileBuffering
+            case flushBuffer([BufferedKeyEvent])
+            case interceptFirstPrintableKey(UInt16, CGEventFlags)
         }
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -246,71 +202,42 @@ private final class TapThreadWorker: @unchecked Sendable {
                 state.bufferedEvents.removeAll(keepingCapacity: false)
                 return .revokeAndPassThrough
             }
-
-            if state.fast.isSecureInput {
-                return .passThrough
-            }
+            if state.fast.isSecureInput { return .passThrough }
 
             if isFlagsChanged {
-                if !state.isBuffering && (keyCode == Self.capsLockKeyCode || keyCode == Self.fnGlobeKeyCode) {
-                    return .notifyManualSwitchAndPassThrough
-                }
-                return .passThrough
+                return (!state.isBuffering && (keyCode == Self.capsLockKeyCode || keyCode == Self.fnGlobeKeyCode))
+                    ? .notifyManualSwitch : .passThrough
             }
-
             if !state.isBuffering, keyCode == Self.spaceKeyCode,
                !flags.intersection([.maskControl, .maskAlternate, .maskCommand]).isEmpty {
-                return .notifyManualSwitchAndPassThrough
+                return .notifyManualSwitch
             }
-
             if state.isBuffering {
-                if (now - state.bufferingStartedUptime) >= 0.45 {
-                    state.bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: isKeyDown))
-                    let drained = state.bufferedEvents
-                    state.bufferedEvents.removeAll(keepingCapacity: true)
-                    state.isBuffering = false
-                    state.bufferingStartedUptime = 0
-                    return .flushStuckBuffer(drained)
-                }
                 state.bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: isKeyDown))
-                if state.bufferedEvents.count >= Self.maxBufferedEvents {
+                if (now - state.bufferingStartedUptime) >= 0.45 || state.bufferedEvents.count >= Self.maxBufferedEvents {
                     let drained = state.bufferedEvents
                     state.bufferedEvents.removeAll(keepingCapacity: true)
                     state.isBuffering = false
                     state.bufferingStartedUptime = 0
-                    return .flushOverflowBuffer(drained)
+                    return .flushBuffer(drained)
                 }
                 return .swallowWhileBuffering
             }
-
-            guard isKeyDown else {
-                return .passThrough
-            }
+            guard isKeyDown else { return .passThrough }
 
             if !state.fast.suppressPeekShortcut,
                Self.matchesPeekShortcut(keyCode: keyCode, flags: flags, expected: state.fast.peekShortcut) {
                 return .consumeForPeek
             }
-
-            let isPureCmdW = keyCode == Self.wKeyCode
-                && flags.contains(.maskCommand)
-                && !flags.contains(.maskShift)
-                && !flags.contains(.maskAlternate)
-                && !flags.contains(.maskControl)
-            if isPureCmdW {
-                return .notifyBrowserCloseAndPassThrough
+            if keyCode == Self.wKeyCode && flags.contains(.maskCommand)
+                && !flags.contains(.maskShift) && !flags.contains(.maskAlternate) && !flags.contains(.maskControl) {
+                return .notifyBrowserClose
             }
 
-            let hasCmdCtrlOrOpt = flags.contains(.maskCommand)
-                || flags.contains(.maskControl)
-                || flags.contains(.maskAlternate)
-            guard InputElementClassifier.isPrintableTypingKey(
-                keyCode: keyCode,
-                hasCommandControlOrOption: hasCmdCtrlOrOpt
-            ) else {
+            let hasCmdCtrlOrOpt = flags.contains(.maskCommand) || flags.contains(.maskControl) || flags.contains(.maskAlternate)
+            guard InputElementClassifier.isPrintableTypingKey(keyCode: keyCode, hasCommandControlOrOption: hasCmdCtrlOrOpt) else {
                 return .passThrough
             }
-
             if state.fast.shouldInterceptFirstPrintableKey {
                 state.fast.shouldInterceptFirstPrintableKey = false
                 state.fast.shouldNotifyConfirmedTyping = false
@@ -318,80 +245,41 @@ private final class TapThreadWorker: @unchecked Sendable {
                 state.bufferingStartedUptime = now
                 state.bufferedEvents.removeAll(keepingCapacity: true)
                 state.bufferedEvents.append(BufferedKeyEvent(keyCode: keyCode, flags: flags, isKeyDown: true))
-                return .interceptFirstPrintableKey(keyCode: keyCode, flags: flags)
+                return .interceptFirstPrintableKey(keyCode, flags)
             }
-
             if state.fast.shouldNotifyConfirmedTyping {
                 state.fast.shouldNotifyConfirmedTyping = false
-                return .notifyConfirmedTypingAndPassThrough
+                return .notifyConfirmedTyping
             }
-
             return .passThrough
         }
 
+        let owner = self.owner
         switch action {
-        case .passThrough:
-            return Unmanaged.passUnretained(event)
-
+        case .passThrough: return Unmanaged.passUnretained(event)
         case .revokeAndPassThrough:
             disableTapImmediately()
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handleAccessibilityRevokedFromTap(worker: self)
-            }
+            Task { @MainActor in owner?.handleAccessibilityRevokedFromTap(worker: self) }
             return Unmanaged.passUnretained(event)
-
         case .consumeForPeek:
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handlePeekShortcutTriggered(worker: self)
-            }
+            Task { @MainActor in owner?.handlePeekShortcutTriggered(worker: self) }
             return nil
-
-        case .notifyBrowserCloseAndPassThrough:
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handleBrowserCloseShortcut(worker: self)
-            }
+        case .notifyBrowserClose:
+            Task { @MainActor in owner?.handleBrowserCloseShortcut(worker: self) }
             return Unmanaged.passUnretained(event)
-
-        case .notifyManualSwitchAndPassThrough:
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handlePotentialManualSwitchKey(worker: self)
-            }
+        case .notifyManualSwitch:
+            Task { @MainActor in owner?.handlePotentialManualSwitchKey(worker: self) }
             return Unmanaged.passUnretained(event)
-
-        case .notifyConfirmedTypingAndPassThrough:
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handlePrintableKeyConfirmed(worker: self)
-            }
+        case .notifyConfirmedTyping:
+            Task { @MainActor in owner?.handlePrintableKeyConfirmed(worker: self) }
             return Unmanaged.passUnretained(event)
-
         case .swallowWhileBuffering:
             return nil
-
-        case .flushStuckBuffer(let drained):
-            Self.logger.warning("KeyboardTriggerTap stuck-buffer guard fired; flushing buffered keys in FIFO order")
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.cancelReplayAndReplay(worker: self, events: drained)
-            }
+        case .flushBuffer(let drained):
+            Task { @MainActor in owner?.cancelReplayAndReplay(worker: self, events: drained) }
             return nil
-
-        case .flushOverflowBuffer(let drained):
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.cancelReplayAndReplay(worker: self, events: drained)
-            }
-            return nil
-
-        case .interceptFirstPrintableKey(let keyCode, let flags):
-            let owner = self.owner
-            Task { @MainActor in
-                owner?.handleInterceptedFirstPrintableKey(worker: self, keyCode: keyCode, flags: flags)
-            }
+        case .interceptFirstPrintableKey(let kc, let fl):
+            Task { @MainActor in owner?.handleInterceptedFirstPrintableKey(worker: self, keyCode: kc, flags: fl) }
             return nil
         }
     }
@@ -406,18 +294,14 @@ private final class TapThreadWorker: @unchecked Sendable {
         }
     }
 
-    private static func matchesPeekShortcut(
-        keyCode: UInt16,
-        flags: CGEventFlags,
-        expected: PeekShortcutSettings
-    ) -> Bool {
+    private static func matchesPeekShortcut(keyCode: UInt16, flags: CGEventFlags, expected: PeekShortcutSettings) -> Bool {
         guard expected.isEnabled, keyCode == expected.keyCode else { return false }
-        var currentMods: ShortcutModifiers = []
-        if flags.contains(.maskCommand) { currentMods.insert(.command) }
-        if flags.contains(.maskAlternate) { currentMods.insert(.option) }
-        if flags.contains(.maskControl) { currentMods.insert(.control) }
-        if flags.contains(.maskShift) { currentMods.insert(.shift) }
-        return currentMods == expected.modifiers
+        var mods: ShortcutModifiers = []
+        if flags.contains(.maskCommand) { mods.insert(.command) }
+        if flags.contains(.maskAlternate) { mods.insert(.option) }
+        if flags.contains(.maskControl) { mods.insert(.control) }
+        if flags.contains(.maskShift) { mods.insert(.shift) }
+        return mods == expected.modifiers
     }
 }
 
@@ -435,11 +319,9 @@ public final class KeyboardTriggerTap {
     private static let replayMagicTag: Int64 = 0x4C46_5250_4C59_0001
 
     private let sharedState: OSAllocatedUnfairLock<TapSharedState>
-    nonisolated(unsafe) private var worker: TapThreadWorker?
+    private let workerSlot = OSAllocatedUnfairLock<TapThreadWorker?>(initialState: nil)
+    private let tasks = TaskBag()
     private var circuitBreaker = EventTapCircuitBreaker()
-    nonisolated(unsafe) private var replayTask: Task<Void, Never>?
-    nonisolated(unsafe) private var bufferWatchdogTask: Task<Void, Never>?
-    nonisolated(unsafe) private var reenableTask: Task<Void, Never>?
 
     public init() {
         var initial = TapSharedState()
@@ -449,10 +331,13 @@ public final class KeyboardTriggerTap {
     }
 
     deinit {
-        replayTask?.cancel()
-        bufferWatchdogTask?.cancel()
-        reenableTask?.cancel()
-        worker?.stop()
+        tasks.cancelAll()
+        workerSlot.withLock { $0 }?.stop()
+    }
+
+    private var worker: TapThreadWorker? {
+        get { workerSlot.withLock { $0 } }
+        set { workerSlot.withLock { $0 = newValue } }
     }
 
     public var isAccessibilityTrusted: Bool {
@@ -473,27 +358,17 @@ public final class KeyboardTriggerTap {
         sharedState.withLock { $0.fast.isSecureInput = isSecure }
     }
 
-    public func updateTypingFastPath(
-        shouldInterceptFirstPrintableKey: Bool,
-        shouldNotifyConfirmedTyping: Bool
-    ) {
+    public func updateTypingFastPath(shouldInterceptFirstPrintableKey: Bool, shouldNotifyConfirmedTyping: Bool) {
         sharedState.withLock { state in
             state.fast.shouldInterceptFirstPrintableKey = shouldInterceptFirstPrintableKey
             state.fast.shouldNotifyConfirmedTyping = shouldNotifyConfirmedTyping
         }
     }
 
-    public var isRunning: Bool {
-        worker?.isRunning ?? false
-    }
-
-    public var isCircuitOpen: Bool {
-        circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime)
-    }
-
-    /// True when the tap is starting, enabled, or intentionally paused for backoff/circuit-breaker cooldown.
+    public var isRunning: Bool { worker?.isRunning ?? false }
+    public var isCircuitOpen: Bool { circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime) }
     public var isTapActiveOrBackingOff: Bool {
-        (worker?.isStarting == true) || isRunning || isCircuitOpen || reenableTask != nil
+        (worker?.isStarting == true) || isRunning || isCircuitOpen || tasks.contains("reenable")
     }
 
     public func ensureAlive() {
@@ -505,18 +380,11 @@ public final class KeyboardTriggerTap {
             onAccessibilityRevoked?()
             return
         }
-        if circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime) {
-            return
-        }
+        if circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime) { return }
         if let worker, worker.isAliveOrStarting {
-            if reenableTask == nil && !worker.isRunning {
-                if worker.setTapEnabled(true) {
-                    Self.logger.info("Re-enabled disabled CGEventTap during health check")
-                }
-            }
+            if !tasks.contains("reenable") && !worker.isRunning { _ = worker.setTapEnabled(true) }
             return
         }
-        Self.logger.warning("CGEventTap missing or invalid during health check; restarting")
         restart()
     }
 
@@ -525,29 +393,16 @@ public final class KeyboardTriggerTap {
         let trusted = AccessibilityTrust.isFullyTrusted()
         isAccessibilityTrusted = trusted
         updateSecureInput(IsSecureEventInputEnabled())
-        guard trusted else {
-            Self.logger.warning("Skipped KeyboardTriggerTap start because AX/PostEvent trusted=false")
-            return
-        }
-
+        guard trusted else { return }
         let newWorker = TapThreadWorker(sharedState: sharedState, owner: self)
-        self.worker = newWorker
+        worker = newWorker
         newWorker.start()
     }
 
     public func stop() {
-        replayTask?.cancel()
-        replayTask = nil
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = nil
-        reenableTask?.cancel()
-        reenableTask = nil
-
+        tasks.cancelAll()
         let drained = drainBuffer()
-        if !drained.isEmpty && AccessibilityTrust.isFullyTrusted() {
-            postSyntheticEvents(drained)
-        }
-
+        if !drained.isEmpty && AccessibilityTrust.isFullyTrusted() { postSyntheticEvents(drained) }
         worker?.stop()
         worker = nil
     }
@@ -557,8 +412,6 @@ public final class KeyboardTriggerTap {
         stop()
         start()
     }
-
-    // MARK: - Async Handlers from Tap Thread
 
     fileprivate func handleAccessibilityRevokedFromTap(worker: TapThreadWorker) {
         guard worker === self.worker else { return }
@@ -588,44 +441,31 @@ public final class KeyboardTriggerTap {
 
     fileprivate func handleTapDisabledByTimeout(worker: TapThreadWorker, drainedEvents: [BufferedKeyEvent]) {
         guard worker === self.worker else { return }
-        replayTask?.cancel()
-        replayTask = nil
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = nil
+        tasks.cancel(forKey: "replay")
+        tasks.cancel(forKey: "watchdog")
 
         let trusted = AccessibilityTrust.isFullyTrusted()
         isAccessibilityTrusted = trusted
         guard trusted else {
-            Self.logger.error("CGEventTap disabled by timeout and PostEvent/AX permission is no longer valid; stopping tap")
             stop()
             onAccessibilityRevoked?()
             return
         }
+        if !drainedEvents.isEmpty { postSyntheticEvents(drainedEvents) }
 
-        if !drainedEvents.isEmpty {
-            postSyntheticEvents(drainedEvents)
-        }
-
-        let action = circuitBreaker.recordTimeout(now: ProcessInfo.processInfo.systemUptime)
-        switch action {
-        case .reenableAfter(let delaySeconds):
-            Self.logger.warning("CGEventTap disabled by timeout; backing off for \(delaySeconds)s before re-enabling")
-            scheduleReenable(after: delaySeconds)
-        case .tripCircuit(let cooldownSeconds):
-            Self.logger.error("CGEventTap circuit breaker tripped; disabling tap for \(cooldownSeconds)s cooldown")
-            reenableTask?.cancel()
-            reenableTask = nil
+        switch circuitBreaker.recordTimeout(now: ProcessInfo.processInfo.systemUptime) {
+        case .reenableAfter(let delay):
+            scheduleReenable(after: delay)
+        case .tripCircuit:
+            tasks.cancel(forKey: "reenable")
             onCircuitTripped?()
         }
     }
 
     fileprivate func handleTapDisabledByUserInput(worker: TapThreadWorker, drainedEvents: [BufferedKeyEvent]) {
         guard worker === self.worker else { return }
-        replayTask?.cancel()
-        replayTask = nil
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = nil
-
+        tasks.cancel(forKey: "replay")
+        tasks.cancel(forKey: "watchdog")
         let trusted = AccessibilityTrust.isFullyTrusted()
         isAccessibilityTrusted = trusted
         guard trusted else {
@@ -633,12 +473,8 @@ public final class KeyboardTriggerTap {
             onAccessibilityRevoked?()
             return
         }
-
-        if !drainedEvents.isEmpty {
-            postSyntheticEvents(drainedEvents)
-        }
-
-        if !circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime), reenableTask == nil {
+        if !drainedEvents.isEmpty { postSyntheticEvents(drainedEvents) }
+        if !circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime), !tasks.contains("reenable") {
             scheduleReenable(after: 0.5)
         }
     }
@@ -655,43 +491,37 @@ public final class KeyboardTriggerTap {
             return
         }
 
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = Task { @MainActor [weak self] in
+        tasks.set(Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
             guard let self, !Task.isCancelled else { return }
-            let stillBuffering = self.sharedState.withLock { $0.isBuffering }
-            guard stillBuffering else { return }
-            Self.logger.warning("KeyboardTriggerTap buffer watchdog fired; force-flushing buffered keys")
-            self.cancelReplayAndFlushBuffer()
-        }
+            if self.sharedState.withLock({ $0.isBuffering }) {
+                self.tasks.cancel(forKey: "replay")
+                self.flushAndReplayBuffer()
+            }
+        }, forKey: "watchdog")
 
-        replayTask?.cancel()
-        replayTask = Task { @MainActor [weak self] in
+        tasks.set(Task { @MainActor [weak self] in
             await performSwitch()
             guard let self else { return }
-            self.replayTask = nil
+            self.tasks.cancel(forKey: "replay")
             self.flushAndReplayBuffer()
-        }
+        }, forKey: "replay")
     }
 
     fileprivate func cancelReplayAndReplay(worker: TapThreadWorker, events: [BufferedKeyEvent]) {
         guard worker === self.worker else { return }
-        replayTask?.cancel()
-        replayTask = nil
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = nil
+        tasks.cancel(forKey: "replay")
+        tasks.cancel(forKey: "watchdog")
         guard !events.isEmpty, isAccessibilityTrusted else { return }
         postSyntheticEvents(events)
     }
 
     private func scheduleReenable(after delaySeconds: TimeInterval) {
-        reenableTask?.cancel()
-        reenableTask = Task { @MainActor [weak self] in
+        tasks.set(Task { @MainActor [weak self] in
             let ms = max(50, Int((delaySeconds * 1000.0).rounded()))
             try? await Task.sleep(for: .milliseconds(ms))
             guard let self, !Task.isCancelled else { return }
-            self.reenableTask = nil
-
+            self.tasks.cancel(forKey: "reenable")
             let trusted = AccessibilityTrust.isFullyTrusted()
             self.isAccessibilityTrusted = trusted
             guard trusted else {
@@ -701,23 +531,16 @@ public final class KeyboardTriggerTap {
             }
             guard !self.circuitBreaker.isCircuitOpen(now: ProcessInfo.processInfo.systemUptime) else { return }
             if self.worker?.setTapEnabled(true) == true {
-                Self.logger.info("Re-enabled CGEventTap after backoff (\(ms)ms)")
+                Self.logger.info("Re-enabled CGEventTap after \(ms)ms")
             }
-        }
-    }
-
-    private func cancelReplayAndFlushBuffer() {
-        replayTask?.cancel()
-        replayTask = nil
-        flushAndReplayBuffer()
+        }, forKey: "reenable")
     }
 
     private func flushAndReplayBuffer() {
-        bufferWatchdogTask?.cancel()
-        bufferWatchdogTask = nil
-        let eventsToReplay = drainBuffer()
-        guard !eventsToReplay.isEmpty, isAccessibilityTrusted else { return }
-        postSyntheticEvents(eventsToReplay)
+        tasks.cancel(forKey: "watchdog")
+        let events = drainBuffer()
+        guard !events.isEmpty, isAccessibilityTrusted else { return }
+        postSyntheticEvents(events)
     }
 
     private func drainBuffer() -> [BufferedKeyEvent] {
@@ -732,13 +555,7 @@ public final class KeyboardTriggerTap {
 
     private func postSyntheticEvents(_ events: [BufferedKeyEvent]) {
         for item in events {
-            guard let synthetic = CGEvent(
-                keyboardEventSource: nil,
-                virtualKey: item.keyCode,
-                keyDown: item.isKeyDown
-            ) else {
-                continue
-            }
+            guard let synthetic = CGEvent(keyboardEventSource: nil, virtualKey: item.keyCode, keyDown: item.isKeyDown) else { continue }
             synthetic.flags = item.flags
             synthetic.setIntegerValueField(.eventSourceUserData, value: Self.replayMagicTag)
             synthetic.post(tap: .cgSessionEventTap)
