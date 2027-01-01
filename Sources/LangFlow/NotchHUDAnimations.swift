@@ -1,11 +1,9 @@
-// Entrance, exit, morph, blade, waveform, and sweep animations for NotchCanvasView.
 import AppKit
 import Foundation
 import LangFlowCore
 import QuartzCore
 
 extension NotchCanvasView {
-    // MARK: - Animations
 
     func animationPivot(hasHardwareNotch: Bool, style: NotchHUDStyle) -> CGPoint {
         let useTopPivot = hasHardwareNotch && style != .frostedGlass
@@ -100,7 +98,6 @@ extension NotchCanvasView {
             }
         }
 
-        // Signature per-style motion
         switch style {
         case .classicWings:
             if isAlreadyVisible {

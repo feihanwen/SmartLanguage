@@ -1,4 +1,3 @@
-// Shared native-style frosted-glass layout components used across settings and onboarding.
 import AppKit
 import LangFlowCore
 import SwiftUI
@@ -34,7 +33,6 @@ struct FrostedWindowBackground: View {
                 state: .active
             )
 
-            // Subtle adaptive atmospheric tint reminiscent of Apple Weather (zero asset bloat)
             LinearGradient(
                 colors: colorScheme == .dark
                     ? [

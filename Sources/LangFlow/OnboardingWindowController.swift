@@ -1,4 +1,3 @@
-// Creates and shows the first-launch onboarding wizard window with frosted glass and Dock visibility.
 import AppKit
 import Combine
 import LangFlowCore
@@ -10,37 +9,22 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var cancellables: Set<AnyCancellable> = []
     public var onVisibilityChanged: (() -> Void)?
-
-    public private(set) var isShowing: Bool = false
-
-    public var isVisible: Bool {
-        isShowing || (window?.isVisible == true)
-    }
+    public private(set) var isShowing = false
+    public var isVisible: Bool { isShowing || (window?.isVisible == true) }
 
     public init(coordinator: SwitchCoordinator, onVisibilityChanged: (() -> Void)? = nil) {
         self.coordinator = coordinator
         self.onVisibilityChanged = onVisibilityChanged
         super.init()
-
-        coordinator.$config
-            .map(\.appLanguage)
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.window?.title = L10n.tr("onboarding.window_title")
-                }
-            }
-            .store(in: &cancellables)
+        coordinator.$config.map(\.appLanguage).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.window?.title = L10n.tr("onboarding.window_title") }
+        }.store(in: &cancellables)
     }
 
     public func showOnboarding() {
         if window == nil {
-            let rootView = OnboardingView(coordinator: coordinator) { [weak self] in
-                self?.finishAndClose()
-            }
-            self.window = makeFrostedWindow(
-                rootView: rootView,
+            window = makeFrostedWindow(
+                rootView: OnboardingView(coordinator: coordinator) { [weak self] in self?.finishAndClose() },
                 title: L10n.tr("onboarding.window_title"),
                 styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                 contentSize: NSSize(width: 660, height: 580),
@@ -48,14 +32,11 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
                 delegate: self
             )
         }
-
         isShowing = true
         window?.title = L10n.tr("onboarding.window_title")
         coordinator.permissionManager.refreshStatus()
         coordinator.inputSourceManager.reloadAvailableSources()
         coordinator.refreshLaunchAtLoginStatus()
-
-        // Switch activation policy to .regular BEFORE presenting so Dock icon appears immediately and key focus succeeds
         onVisibilityChanged?()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -65,19 +46,21 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
         guard isShowing || window != nil else { return }
         isShowing = false
         coordinator.completeOnboarding()
-        let closingWindow = window
+        let closing = window
         window = nil
-        closingWindow?.delegate = nil
-        closingWindow?.orderOut(nil)
-        closingWindow?.contentViewController = nil
+        closing?.delegate = nil
+        closing?.orderOut(nil)
+        closing?.contentViewController = nil
         onVisibilityChanged?()
     }
 
     public func windowWillClose(_ notification: Notification) {
         isShowing = false
         coordinator.completeOnboarding()
-        window?.contentViewController = nil
+        let closing = window
         window = nil
+        closing?.delegate = nil
+        closing?.contentViewController = nil
         onVisibilityChanged?()
     }
 }

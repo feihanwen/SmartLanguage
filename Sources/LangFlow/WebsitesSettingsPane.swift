@@ -1,4 +1,3 @@
-// Website URL rule list, quick-add bar, and browser connectivity checks for SettingsView.
 import LangFlowCore
 import SwiftUI
 
@@ -37,7 +36,6 @@ struct WebsitesSettingsPane: View {
                 }
             }
 
-            // Quick-add bar
             SettingsCard(padding: 11) {
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
@@ -101,7 +99,6 @@ struct WebsitesSettingsPane: View {
                 }
             }
 
-            // Compact browser connectivity strip
             let installedBrowsers = permissionManager.installedSupportedBrowsers()
             if !installedBrowsers.isEmpty {
                 HStack(spacing: 8) {

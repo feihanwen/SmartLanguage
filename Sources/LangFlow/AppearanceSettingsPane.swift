@@ -1,4 +1,3 @@
-// Appearance settings pane (notch HUD, menu bar badge, peek shortcut, and floating indicator).
 import AppKit
 import LangFlowCore
 import SwiftUI
@@ -293,9 +292,6 @@ struct AppearanceSettingsPane: View {
         }
     }
 }
-
-
-// MARK: - Supporting Controls
 
 private struct ShortcutRecorderButton: View {
     let settings: PeekShortcutSettings

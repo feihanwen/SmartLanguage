@@ -1,4 +1,3 @@
-// Entry point: starts the macOS application and attaches AppDelegate.
 import AppKit
 
 let app = NSApplication.shared

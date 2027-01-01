@@ -1,4 +1,3 @@
-// 4-step first-launch setup wizard with Apple Weather-style frosted glass UI.
 import AppKit
 import LangFlowCore
 import SwiftUI
@@ -31,7 +30,7 @@ private struct DisplayedPresetApp: Identifiable {
 
     var id: String { bundleID }
 
-    var icon: NSImage {
+    @MainActor var icon: NSImage {
         AppIconResolver.icon(path: appPath, bundleID: bundleID)
     }
 }
@@ -87,7 +86,6 @@ public struct OnboardingView: View {
         self.onFinish = onFinish
     }
 
-    /// Combines auto-detected recommended apps with any custom apps added by the user (e.g. Gemini).
     private var displayedApps: [DisplayedPresetApp] {
         var result = detectedPresetApps
         let knownIDs = Set(result.map(\.bundleID))
@@ -105,7 +103,6 @@ public struct OnboardingView: View {
         return result
     }
 
-    /// Combines curated websites with any custom domains added by the user (e.g. douyin.com).
     private var displayedSites: [DisplayedPresetSite] {
         var result = Self.presetSiteCatalog.map {
             DisplayedPresetSite(domain: $0.domain, prefersASCII: $0.prefersASCII, isCustomRule: false)
@@ -173,8 +170,6 @@ public struct OnboardingView: View {
             detectedPresetApps = Self.discoverInstalledPresetApps()
         }
     }
-
-    // MARK: - Header & Footer
 
     private var headerBar: some View {
         VStack(spacing: 12) {
@@ -295,8 +290,6 @@ public struct OnboardingView: View {
         }
     }
 
-    // MARK: - Step 1: Accessibility Permission
-
     private var permissionStepView: some View {
         VStack(spacing: 20) {
             Spacer(minLength: 0)
@@ -363,8 +356,6 @@ public struct OnboardingView: View {
         .padding(.vertical, 16)
     }
 
-    // MARK: - Step 2: Preset Apps & Websites
-
     private func stepHeader(titleKey: String, descKey: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.tr(titleKey))
@@ -380,7 +371,6 @@ public struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 stepHeader(titleKey: "onboarding.presets_title", descKey: "onboarding.presets_desc")
 
-                // Apps section
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         Text(L10n.tr("onboarding.presets_apps_title"))
@@ -468,7 +458,6 @@ public struct OnboardingView: View {
                     }
                 }
 
-                // Websites section
                 VStack(alignment: .leading, spacing: 7) {
                     Text(L10n.tr("onboarding.presets_sites_title"))
                         .font(.system(size: 12, weight: .semibold))
@@ -535,8 +524,6 @@ public struct OnboardingView: View {
         }
     }
 
-    // MARK: - Step 3: Notch HUD Effect
-
     private var notchStepView: some View {
         let notch = coordinator.config.notchHUD
         return ScrollView {
@@ -582,8 +569,6 @@ public struct OnboardingView: View {
             .padding(.vertical, 16)
         }
     }
-
-    // MARK: - Step 4: General Behavior Defaults
 
     private var generalStepView: some View {
         ScrollView {
@@ -660,8 +645,6 @@ public struct OnboardingView: View {
             .padding(.vertical, 16)
         }
     }
-
-    // MARK: - Helpers
 
     private func defaultSourceID(prefersASCII: Bool) -> String {
         let sources = inputSourceManager.availableInputSources

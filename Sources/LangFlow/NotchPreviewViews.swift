@@ -1,4 +1,3 @@
-// Visual style chips, mini schematics, and live interactive notch preview card.
 import LangFlowCore
 import SwiftUI
 
@@ -68,7 +67,6 @@ private struct NotchStyleMiniSchematic: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Mini screen backdrop
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(
                     LinearGradient(
@@ -87,7 +85,6 @@ private struct NotchStyleMiniSchematic: View {
 
             switch style {
             case .classicWings:
-                // Flush symmetrical bilateral wings
                 HStack(spacing: 0) {
                     RoundedRectangle(cornerRadius: 1, style: .continuous)
                         .fill(accent)
@@ -103,7 +100,6 @@ private struct NotchStyleMiniSchematic: View {
                 .background(UnevenRoundedRectangle.notch(bottomRadius: 3.5).fill(notchBlack))
 
             case .dynamicDrop:
-                // Tall rounded Dynamic Island card with tile + text bars
                 HStack(spacing: 3.5) {
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                         .fill(accent)
@@ -127,7 +123,6 @@ private struct NotchStyleMiniSchematic: View {
                 .background(UnevenRoundedRectangle.notch(bottomRadius: 6).fill(notchBlack))
 
             case .morphSwitcher:
-                // Notch with recessed dual-state sliding track
                 VStack(spacing: 0) {
                     Spacer(minLength: 6)
                     HStack(spacing: 2) {
@@ -151,7 +146,6 @@ private struct NotchStyleMiniSchematic: View {
                 .background(UnevenRoundedRectangle.notch(bottomRadius: 5.5).fill(notchBlack))
 
             case .minimalPulse:
-                // Narrow zero-wing notch with glowing bottom U-edge
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     Capsule()
@@ -168,7 +162,6 @@ private struct NotchStyleMiniSchematic: View {
                 }
 
             case .frostedGlass:
-                // Small black notch + floating translucent pill beneath
                 VStack(spacing: 3.5) {
                     UnevenRoundedRectangle.notch(bottomRadius: 2.5)
                         .fill(notchBlack)
@@ -230,8 +223,6 @@ struct OpenBottomNotchEdgeShape: Shape {
     }
 }
 
-// MARK: - Live Notch Preview
-
 struct NotchLivePreviewCard: View {
     let settings: NotchHUDSettings
     let descriptor: InputSourceDescriptor?
@@ -289,7 +280,6 @@ struct NotchLivePreviewCard: View {
     var body: some View {
         Button(action: onPreviewTap) {
             ZStack(alignment: .top) {
-                // Simulated sleek macOS wallpaper
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(
                         LinearGradient(
@@ -308,7 +298,6 @@ struct NotchLivePreviewCard: View {
                             .stroke(Color.primary.opacity(isHovered ? 0.22 : 0.10), lineWidth: 0.8)
                     )
 
-                // Subtle simulated menu bar strip with faint left/right system indicators
                 HStack {
                     HStack(spacing: 8) {
                         Image(systemName: "apple.logo")
@@ -342,7 +331,6 @@ struct NotchLivePreviewCard: View {
                     )
                 )
 
-                // Top notch preview matching NotchHUDController 1:1
                 if !settings.isEnabled {
                     UnevenRoundedRectangle.notch(bottomRadius: 8)
                         .fill(Color.black)
@@ -362,7 +350,6 @@ struct NotchLivePreviewCard: View {
                     }
                 }
 
-                // Bottom hint
                 VStack {
                     Spacer()
                     HStack(spacing: 4) {

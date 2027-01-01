@@ -1,4 +1,3 @@
-// Main SwiftUI settings window for managing app rules, websites, appearance, and general options.
 import AppKit
 import LangFlowCore
 import SwiftUI
@@ -100,8 +99,6 @@ public struct SettingsView: View {
     }
 }
 
-// MARK: - Sidebar
-
 private struct SettingsSidebar: View {
     @ObservedObject var coordinator: SwitchCoordinator
     @ObservedObject var permissionManager: PermissionManager
@@ -110,7 +107,6 @@ private struct SettingsSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Brand header (leaves room for traffic lights)
             HStack(spacing: 9) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)

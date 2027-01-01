@@ -1,4 +1,3 @@
-// General settings pane (startup, language, defaults, document detection, and diagnostics).
 import AppKit
 import LangFlowCore
 import SwiftUI

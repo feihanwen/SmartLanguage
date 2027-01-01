@@ -1,4 +1,3 @@
-// Apps rule list and add/edit controls for SettingsView.
 import AppKit
 import LangFlowCore
 import SwiftUI

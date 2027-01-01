@@ -1,4 +1,3 @@
-// Per-style layout routines for NotchCanvasView (persistent docked + 5 transient styles).
 import AppKit
 import CoreGraphics
 import Foundation
@@ -24,7 +23,6 @@ extension NotchCanvasView {
         let h = panelSize.height
         let badgeText = descriptor.shortBadge
 
-        // 1. Frosted glass persistent pill
         if style == .frostedGlass {
             configureFrostedGlassSurface(size: panelSize, rimLineWidth: 0.9)
 
@@ -52,7 +50,6 @@ extension NotchCanvasView {
             return
         }
 
-        // 2. Edge persistent zero-wing lip beneath hardware notch
         if style == .minimalPulse && hasHardwareNotch {
             let ear = Self.edgeEarRadius
             let bot: CGFloat = 9.0
@@ -83,7 +80,6 @@ extension NotchCanvasView {
             return
         }
 
-        // 3. Non-notched fallback (pure black compact pill)
         if !hasHardwareNotch {
             configureNotchBackground(
                 size: panelSize,
@@ -106,7 +102,6 @@ extension NotchCanvasView {
             return
         }
 
-        // 4. Flush pure-black single wing (.classicWings, .dynamicDrop, .morphSwitcher)
         let ear = Self.defaultEarRadius
         configureNotchBackground(
             size: panelSize,
@@ -211,8 +206,6 @@ extension NotchCanvasView {
         }
     }
 
-    // MARK: - Style 1: Symmetry Wings (.classicWings)
-
     func layoutClassicWings(
         w: CGFloat,
         h: CGFloat,
@@ -245,7 +238,6 @@ extension NotchCanvasView {
             sweepGradientLayer.opacity = 0.0
         }
 
-        // Non-notched capsule fallback
         if !hasHardwareNotch {
             let badgeFont = NSFont.systemFont(ofSize: isCompact ? 11.5 : 12.0, weight: .bold)
             let nameFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
@@ -288,7 +280,6 @@ extension NotchCanvasView {
         let effectiveSide = resolvedEffectiveSide(requested: side, leftWingWidth: leftWingWidth, rightWingWidth: rightWingWidth)
 
         if effectiveSide == .both {
-            // Left wing: pure bold accentColor shortBadge
             let badgeFont = NSFont.systemFont(ofSize: isCompact ? 11.5 : 12.5, weight: .bold)
             let badgeW = min(max(14, leftWingWidth - 8), measuredTextWidth(badgeText, font: badgeFont) + 4)
             placeText(
@@ -302,7 +293,6 @@ extension NotchCanvasView {
 
             let rightOriginX = anchorRangeInPanel.upperBound
             if isCompact {
-                // Right wing compact: glowing horizontal accent capsule
                 let capW: CGFloat = min(18, max(10, rightWingWidth - 16))
                 let capH: CGFloat = 3.5
                 withoutImplicitAnimations {
@@ -321,7 +311,6 @@ extension NotchCanvasView {
                     wingCapsuleLayer.isHidden = false
                 }
             } else {
-                // Right wing standard: subtle centered shortDisplayName
                 let nameFont = NSFont.systemFont(ofSize: 11.0, weight: .medium)
                 let availW = max(16, rightWingWidth - 12)
                 placeText(
@@ -378,8 +367,6 @@ extension NotchCanvasView {
         }
     }
 
-    // MARK: - Style 2: Dynamic Island Card (.dynamicDrop)
-
     func layoutDynamicDrop(
         w: CGFloat,
         h: CGFloat,
@@ -407,7 +394,6 @@ extension NotchCanvasView {
             ? CGRect(x: ear + 14, y: 6, width: max(60, w - (ear + 14) * 2), height: max(20, extraDrop - 8))
             : CGRect(x: 12, y: 0, width: max(60, w - 24), height: h)
 
-        // Left: squircle accent tile
         let tileSize: CGFloat = isCompact ? 26 : 32
         let tileRadius: CGFloat = isCompact ? 8.0 : 9.5
         let tileFrame = CGRect(
@@ -434,7 +420,6 @@ extension NotchCanvasView {
             centerVerticallyIn: CGRect(x: 0, y: 0, width: tileSize, height: tileSize)
         )
 
-        // Right: 3-bar vertical waveform indicator
         let barW: CGFloat = 2.5
         let barSpacing: CGFloat = 2.5
         let barHeights: [CGFloat] = [6.0, 12.0, 8.0]
@@ -456,7 +441,6 @@ extension NotchCanvasView {
             }
         }
 
-        // Center: title (+ optional transition subtitle in standard mode)
         let textLeading = tileFrame.maxX + (isCompact ? 9 : 11)
         let textTrailing = waveX - 8
         let textWidth = max(24, textTrailing - textLeading)
@@ -494,8 +478,6 @@ extension NotchCanvasView {
             )
         }
     }
-
-    // MARK: - Style 3: Morph Switcher (.morphSwitcher)
 
     func layoutMorphSwitcher(
         w: CGFloat,
@@ -545,7 +527,6 @@ extension NotchCanvasView {
             morphThumbLayer.shadowColor = accentColor.cgColor
         }
 
-        // Left slot (previous language or subtle globe icon)
         if let prev = previousBadge, prev != badgeText {
             let prevFont = NSFont.systemFont(ofSize: isCompact ? 10.5 : 11.5, weight: .medium)
             placeText(
@@ -570,7 +551,6 @@ extension NotchCanvasView {
             morphPrevIconView.isHidden = false
         }
 
-        // Right slot (active language badge above glowing thumb)
         let activeFont = NSFont.systemFont(ofSize: isCompact ? 11.0 : 12.0, weight: .bold)
         placeText(
             morphActiveLabel,
@@ -581,8 +561,6 @@ extension NotchCanvasView {
             centerVerticallyIn: rightSlotFrameInView
         )
     }
-
-    // MARK: - Style 4: Notch Edge (.minimalPulse)
 
     func layoutNotchEdge(
         w: CGFloat,
@@ -660,8 +638,6 @@ extension NotchCanvasView {
             centerEdgeLabel.isHidden = false
         }
     }
-
-    // MARK: - Style 5: Liquid Glass (.frostedGlass)
 
     func layoutFrostedGlass(
         w: CGFloat,
