@@ -1789,6 +1789,7 @@ struct ManualOverrideAndFocusGuardTests {
 
 @Suite("Localization")
 struct LocalizationTests {
+    static let lock = NSLock()
     @Test("Primary, more, and concrete language lists match specification")
     func languageGroups() {
         #expect(AppLanguage.primaryLanguages == [.en, .zhHans, .zhHant, .ja, .ko])
@@ -1819,6 +1820,8 @@ struct LocalizationTests {
 
     @Test("Loads real localized strings for all 11 languages")
     func loadsAllElevenBundles() {
+        LocalizationTests.lock.lock()
+        defer { LocalizationTests.lock.unlock() }
         let previous = L10n.currentLanguage
         defer { L10n.setLanguage(previous) }
 
@@ -2089,6 +2092,8 @@ struct BrowserNewTabAndOnboardingTests {
 
     @Test("New localization keys exist across all 11 languages")
     func newLocalizationKeysPresent() {
+        LocalizationTests.lock.lock()
+        defer { LocalizationTests.lock.unlock() }
         let previous = L10n.currentLanguage
         defer { L10n.setLanguage(previous) }
 

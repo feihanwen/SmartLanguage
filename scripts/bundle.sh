@@ -2,7 +2,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=scripts/common.sh
+source "${SCRIPT_DIR}/common.sh"
+
 cd "${PROJECT_DIR}"
 
 APP_NAME="SmartLanguage"
@@ -13,15 +15,20 @@ CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-# Prefer MacOSX26.5.sdk on Command Line Tools hosts where MacOSX27.0.sdk lacks SwiftUIMacros
-if [[ -z "${SDKROOT:-}" && -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
-    export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+CODESIGN_HARDENED_RUNTIME="${CODESIGN_HARDENED_RUNTIME:-auto}"
+
+BUILD_CMD=(swift build -c release)
+BIN_PATH_CMD=(swift build -c release --show-bin-path)
+if [[ "${#SWIFT_SCRATCH_FLAGS[@]}" -gt 0 ]]; then
+    BUILD_CMD+=("${SWIFT_SCRATCH_FLAGS[@]}")
+    BIN_PATH_CMD+=("${SWIFT_SCRATCH_FLAGS[@]}")
 fi
 
-echo "Building ${APP_NAME} (release)..."
-swift build -c release
+echo "Building ${APP_NAME} (release, SDKROOT=${SDKROOT:-<default>})..."
+"${BUILD_CMD[@]}"
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_DIR="$("${BIN_PATH_CMD[@]}")"
 EXECUTABLE_PATH="${BIN_DIR}/${EXEC_NAME}"
 RESOURCE_BUNDLE_PATH="${BIN_DIR}/LangFlow_LangFlowCore.bundle"
 
@@ -30,17 +37,19 @@ if [[ ! -f "${EXECUTABLE_PATH}" ]]; then
     exit 1
 fi
 
-if pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
-    echo "Stopping running ${APP_NAME} instance before replacing bundle..."
-    osascript -e "tell application \"${APP_NAME}\" to quit" >/dev/null 2>&1 || true
+# Only stop instances running from THIS dist bundle — never touch /Applications/SmartLanguage.app.
+TARGET_EXEC="${MACOS_DIR}/${APP_NAME}"
+if pgrep -f "^${TARGET_EXEC}$" >/dev/null 2>&1; then
+    echo "Stopping running instance at ${TARGET_EXEC} before replacing bundle..."
+    pkill -TERM -f "^${TARGET_EXEC}$" >/dev/null 2>&1 || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        if ! pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
+        if ! pgrep -f "^${TARGET_EXEC}$" >/dev/null 2>&1; then
             break
         fi
         sleep 0.2
     done
-    if pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
-        pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
+    if pgrep -f "^${TARGET_EXEC}$" >/dev/null 2>&1; then
+        pkill -KILL -f "^${TARGET_EXEC}$" >/dev/null 2>&1 || true
         sleep 0.3
     fi
 fi
@@ -189,9 +198,20 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "Signing ${APP_BUNDLE} (ad-hoc)..."
-codesign --force --deep --sign - "${APP_BUNDLE}"
+CODESIGN_FLAGS=(--force --deep --sign "${CODESIGN_IDENTITY}")
+if [[ "${CODESIGN_IDENTITY}" != "-" ]]; then
+    if [[ "${CODESIGN_HARDENED_RUNTIME}" != "0" ]]; then
+        CODESIGN_FLAGS+=(--options runtime --timestamp)
+    fi
+    echo "Signing ${APP_BUNDLE} (identity: ${CODESIGN_IDENTITY}, hardened_runtime=${CODESIGN_HARDENED_RUNTIME})..."
+else
+    echo "Signing ${APP_BUNDLE} (ad-hoc)..."
+fi
+
+codesign "${CODESIGN_FLAGS[@]}" "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
+echo "Signature summary:"
+codesign -dv --verbose=2 "${APP_BUNDLE}" 2>&1 | grep -E '^(Identifier|Format|Signature|Authority|TeamIdentifier|Runtime Version|Flags|CDHash)=' || true
 
 echo "Done!"
 du -sh "${APP_BUNDLE}"
