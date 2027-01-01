@@ -269,4 +269,150 @@ struct InvariantPropertyTests {
         #expect(loadedConfig.appRules.first?.bundleIdentifier == "com.test.24")
         #expect(store.loadMemory()["app:com.test.last"] == "src24")
     }
+
+    @Test("URLRuleMatcher and RuleResolver COW caches match reference oracle and invalidate on copy mutation")
+    func cowRuleCachesEquivalenceAndInvalidation() {
+        var rng = SeededRNG(seed: 0x51A7_C0DE_1234_9999)
+        let baseURLRules: [URLRule] = [
+            URLRule(pattern: "example.com", matchMode: .domain, strategy: .fixed(inputSourceID: "d0")),
+            URLRule(pattern: "api.example.com", matchMode: .domain, strategy: .fixed(inputSourceID: "d1")),
+            URLRule(pattern: "*.github.com", matchMode: .domain, strategy: .fixed(inputSourceID: "d2")),
+            URLRule(pattern: "docs.google.com/document", matchMode: .domain, strategy: .fixed(inputSourceID: "p0")),
+            URLRule(pattern: "docs.google.com/spreadsheets", matchMode: .domain, strategy: .fixed(inputSourceID: "p1")),
+            URLRule(pattern: "https://intranet.corp/team1", matchMode: .prefix, strategy: .fixed(inputSourceID: "pre0")),
+            URLRule(pattern: "intranet.corp/team2", matchMode: .prefix, strategy: .fixed(inputSourceID: "pre1")),
+            URLRule(pattern: "wiki", matchMode: .contains, strategy: .fixed(inputSourceID: "c0")),
+            URLRule(pattern: "dashboard", matchMode: .contains, strategy: .fixed(inputSourceID: "c1")),
+            URLRule(pattern: "disabled.example.com", matchMode: .domain, strategy: .fixed(inputSourceID: "off"), isEnabled: false)
+        ]
+
+        func referenceMatch(_ urlString: String, rules: [URLRule]) -> URLRule? {
+            let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+            guard let comps = URLComponents(string: candidate), let rawHost = comps.host?.lowercased(), !rawHost.isEmpty else {
+                return nil
+            }
+            let host = rawHost
+            let path = comps.path.lowercased()
+            let fullLower = trimmed.lowercased()
+            let querySuffix = comps.query.map { "?" + $0.lowercased() } ?? ""
+            let strippedTarget = host + path + querySuffix
+
+            var best: URLRule?
+            var bestScore = Int.min
+            for rule in rules where rule.isEnabled {
+                let pat = rule.pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !pat.isEmpty else { continue }
+                let score: Int?
+                switch rule.matchMode {
+                case .domain:
+                    var p = pat
+                    if let r = p.range(of: "://") { p = String(p[r.upperBound...]) }
+                    if p.hasPrefix("*.") { p = String(p.dropFirst(2)) }
+                    if let q = p.firstIndex(where: { $0 == "?" || $0 == "#" }) { p = String(p[..<q]) }
+                    var pHost: String
+                    var pPath = ""
+                    if let s = p.firstIndex(of: "/") {
+                        pHost = String(p[..<s])
+                        pPath = String(p[s...])
+                        while pPath.hasSuffix("/") { pPath.removeLast() }
+                    } else {
+                        pHost = p
+                    }
+                    if let c = pHost.firstIndex(of: ":") { pHost = String(pHost[..<c]) }
+                    pHost = pHost.lowercased()
+                    if pHost.hasPrefix("www.") && pHost.count > 4 { pHost = String(pHost.dropFirst(4)) }
+                    pPath = pPath.lowercased()
+                    guard !pHost.isEmpty, host == pHost || host.hasSuffix("." + pHost) else { continue }
+                    if !pPath.isEmpty {
+                        let ok = path == pPath || path.hasPrefix(pPath.hasSuffix("/") ? pPath : pPath + "/")
+                        guard ok else { continue }
+                        score = 30_000 + pHost.utf8.count * 10 + pPath.utf8.count
+                    } else {
+                        score = 20_000 + pHost.utf8.count * 10 + (host == pHost ? 5 : 0)
+                    }
+                case .prefix:
+                    let patLower = pat.lowercased()
+                    let strippedPat = patLower.range(of: "://").map { String(patLower[$0.upperBound...]) } ?? patLower
+                    guard fullLower.hasPrefix(patLower) || (!strippedPat.isEmpty && strippedTarget.hasPrefix(strippedPat)) else { continue }
+                    score = 10_000 + strippedPat.utf8.count
+                case .contains:
+                    let patLower = pat.lowercased()
+                    guard fullLower.contains(patLower) else { continue }
+                    score = patLower.utf8.count
+                }
+                if let score, score > bestScore {
+                    bestScore = score
+                    best = rule
+                }
+            }
+            return best
+        }
+
+        let schemes = ["https://", "http://", "HTTPS://"]
+        let hosts = ["example.com", "www.example.com", "api.example.com", "sub.api.example.com", "github.com", "gist.github.com", "docs.google.com", "intranet.corp", "notexample.com", "portal.org", "disabled.example.com"]
+        let paths = ["", "/", "/document", "/document/d/1", "/document2", "/spreadsheets/d/2", "/team1/home", "/team2/docs", "/wiki/page", "/dashboard/main", "/other"]
+        let queries = ["", "?tab=1", "?q=wiki#top"]
+
+        for _ in 0..<500 {
+            let url = schemes[rng.int(in: 0..<schemes.count)]
+                + hosts[rng.int(in: 0..<hosts.count)]
+                + paths[rng.int(in: 0..<paths.count)]
+                + queries[rng.int(in: 0..<queries.count)]
+            #expect(URLRuleMatcher.match(urlString: url, rules: baseURLRules)?.id == referenceMatch(url, rules: baseURLRules)?.id, "Mismatch for \(url)")
+        }
+
+        var mutatedURLRules = baseURLRules
+        #expect(URLRuleMatcher.match(urlString: "https://disabled.example.com/a", rules: baseURLRules)?.id == baseURLRules[0].id)
+        mutatedURLRules[9].isEnabled = true
+        #expect(URLRuleMatcher.match(urlString: "https://disabled.example.com/a", rules: mutatedURLRules)?.id == mutatedURLRules[9].id)
+        mutatedURLRules[0].pattern = "replaced.org"
+        #expect(URLRuleMatcher.match(urlString: "https://example.com/a", rules: baseURLRules)?.id == baseURLRules[0].id)
+        #expect(URLRuleMatcher.match(urlString: "https://example.com/a", rules: mutatedURLRules) == nil)
+        #expect(URLRuleMatcher.match(urlString: "https://replaced.org/a", rules: mutatedURLRules)?.id == mutatedURLRules[0].id)
+
+        let baseAppRules = [
+            AppRule(bundleIdentifier: "com.test.alpha", appName: "Alpha", strategy: .fixed(inputSourceID: "en")),
+            AppRule(bundleIdentifier: "com.test.beta", appName: "Beta", strategy: .fixed(inputSourceID: "zh"))
+        ]
+        var mutatedAppRules = baseAppRules
+        let ctxAlpha = SwitchContext(bundleIdentifier: "com.test.alpha")
+        #expect(RuleResolver.resolve(context: ctxAlpha, config: AppConfig(appRules: baseAppRules), memory: [:], isPaused: false).targetInputSourceID == "en")
+        mutatedAppRules[0].strategy = .fixed(inputSourceID: "ja")
+        #expect(RuleResolver.resolve(context: ctxAlpha, config: AppConfig(appRules: baseAppRules), memory: [:], isPaused: false).targetInputSourceID == "en")
+        #expect(RuleResolver.resolve(context: ctxAlpha, config: AppConfig(appRules: mutatedAppRules), memory: [:], isPaused: false).targetInputSourceID == "ja")
+        mutatedAppRules[0].isEnabled = false
+        #expect(RuleResolver.resolve(context: ctxAlpha, config: AppConfig(appRules: mutatedAppRules, fallbackStrategy: .fixed(inputSourceID: "ko")), memory: [:], isPaused: false).targetInputSourceID == "ko")
+    }
+
+    @Test("DocumentLanguageAnalyzer isolates shortMerged Latin chunks and strips dotted email and URL noise")
+    func analyzerShortMergedAndNoiseRegressions() {
+        let mixedDoc = """
+        人工智能与软件工程架构设计报告。
+        This engineering report discusses performance tuning, memory footprints, and deterministic regression testing across macOS.
+        我们重点关注了 macOS 和 Swift 的原生性能，确保后台事件监听零卡顿。
+        In the second phase we verified cache coherence, zero unsafe globals, and clean lifecycle shutdown.
+        """
+        if case .detected(let code, _, let breakdown) = DocumentLanguageAnalyzer.analyze(text: mixedDoc, threshold: 0.45) {
+            #expect(code == "en" || code == "zh")
+            #expect(abs(breakdown.values.reduce(0, +) - 1.0) < 1e-9)
+        } else {
+            Issue.record("Expected detected outcome for mixed doc with short ASCII tokens")
+        }
+
+        let germanDoc = """
+        Dieses Dokument beschreibt die Architektur und Performance Optimierung einer nativen Anwendung für macOS und iOS.
+        Die Entwicklung konzentriert sich auf Stabilität und geringe Speicherbelegung im Hintergrundbetrieb.
+        macOS Swift
+        """
+        if case .detected(let code, _, _) = DocumentLanguageAnalyzer.analyze(text: germanDoc, threshold: 0.65) {
+            #expect(code == "de")
+        } else {
+            Issue.record("Expected German detection despite short trailing brand tokens")
+        }
+
+        let pureNoise = "first.last@example.org  jane_doe+tag@sub.company.co.uk  https://example.com/docs/path?v=2  www.github.com/apple/swift  123456"
+        #expect(DocumentLanguageAnalyzer.analyze(text: pureNoise, threshold: 0.70) == .insufficientText)
+    }
 }

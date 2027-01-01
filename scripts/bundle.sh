@@ -106,18 +106,30 @@ for (name, px) in specs {
         bytesPerRow: 0,
         bitsPerPixel: 0
     )!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let cgContext = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
+    cgContext.saveGState()
 
     let pad = size * 0.08
-    let rect = NSRect(x: pad, y: pad, width: size - pad * 2, height: size - pad * 2)
+    let rect = CGRect(x: pad, y: pad, width: size - pad * 2, height: size - pad * 2)
     let radius = rect.width * 0.225
-    let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-    let gradient = NSGradient(
-        starting: NSColor(srgbRed: 0.08, green: 0.56, blue: 0.96, alpha: 1.0),
-        ending: NSColor(srgbRed: 0.14, green: 0.72, blue: 0.72, alpha: 1.0)
-    )!
-    gradient.draw(in: path, angle: -45)
+    let clipPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    cgContext.addPath(clipPath)
+    cgContext.clip()
+
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    let startColor = CGColor(colorSpace: srgb, components: [0.08, 0.56, 0.96, 1.0])!
+    let endColor = CGColor(colorSpace: srgb, components: [0.14, 0.72, 0.72, 1.0])!
+    let gradient = CGGradient(colorsSpace: srgb, colors: [startColor, endColor] as CFArray, locations: [0.0, 1.0])!
+    cgContext.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: rect.minX, y: rect.maxY),
+        end: CGPoint(x: rect.maxX, y: rect.minY),
+        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+    )
+    cgContext.restoreGState()
+
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
     let symConfig = NSImage.SymbolConfiguration(pointSize: size * 0.40, weight: .semibold)
     if let sym = NSImage(systemSymbolName: "keyboard.fill", accessibilityDescription: nil)?.withSymbolConfiguration(symConfig) {

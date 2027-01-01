@@ -9,7 +9,7 @@ public enum DocumentLanguageOutcome: Equatable, Sendable {
 }
 
 public enum DocumentLanguageAnalyzer {
-    private enum ScriptKind: Hashable {
+    private enum ScriptKind: Int {
         case han, kana, hangul, latin, cyrillic, arabic, greek, devanagari, thai, hebrew
     }
 
@@ -22,13 +22,24 @@ public enum DocumentLanguageAnalyzer {
         var deScore: Int = 0
         var itScore: Int = 0
         var ptScore: Int = 0
-        var hasESDiacritic: Bool = false
-        var hasFRDiacritic: Bool = false
-        var hasDEDiacritic: Bool = false
-        var hasPTDiacritic: Bool = false
-        var startUTF8: Int = -1
-        var endUTF8: Int = -1
+        var diacritics: UInt8 = 0
+        var startByte: Int = -1
+        var endByte: Int = -1
         var wordCount: Int = 0
+
+        var maxScore: Int {
+            let es = esScore + ((diacritics & 1 != 0) ? 4 : 0)
+            let fr = frScore + ((diacritics & 2 != 0) ? 4 : 0)
+            let de = deScore + ((diacritics & 4 != 0) ? 4 : 0)
+            let pt = ptScore + ((diacritics & 8 != 0) ? 4 : 0)
+            return max(enScore, max(es, max(fr, max(de, max(itScore, pt)))))
+        }
+    }
+
+    private struct MinorBucket {
+        var ranges: [(Int, Int)] = []
+        var byteCount: Int = 0
+        var units: Double = 0
     }
 
     private struct RecognizerBox: @unchecked Sendable {
@@ -49,13 +60,6 @@ public enum DocumentLanguageAnalyzer {
         }
     }
 
-    private static let minorScriptFallbacks: [(ScriptKind, String)] = [
-        (.cyrillic, "ru"),
-        (.arabic, "ar"),
-        (.greek, "el"),
-        (.devanagari, "hi")
-    ]
-
     public static func analyze(
         text: String,
         threshold: Double = DocumentLanguageSettings.defaultThreshold,
@@ -66,298 +70,487 @@ public enum DocumentLanguageAnalyzer {
         let effectiveMinUnits = isTitleOnly ? min(minUnits, 4.0) : max(1.0, minUnits)
         guard !text.isEmpty else { return .insufficientText }
 
-        var hanUnits: Double = 0
-        var kanaUnits: Double = 0
-        var hangulUnits: Double = 0
-        var thaiUnits: Double = 0
-        var hebrewUnits: Double = 0
+        var copy = text
+        return copy.withUTF8 { buf in
+            let len = buf.count
+            guard len > 0 else { return .insufficientText }
 
-        var latinChunks: [LatinChunk] = []
-        var currentLatin = LatinChunk()
-        var scriptWordBuckets: [ScriptKind: (words: [Range<String.Index>], units: Double)] = [:]
+            var hanUnits: Double = 0
+            var kanaUnits: Double = 0
+            var hangulUnits: Double = 0
+            var thaiUnits: Double = 0
+            var hebrewUnits: Double = 0
 
-        var wordStart: String.Index?
-        var wordScalarCount = 0
-        var activeScript: ScriptKind?
-        var wordHasNonASCII = false
-        var wordDiacritics: UInt8 = 0 // bit0: es, bit1: fr, bit2: de, bit3: pt
+            var latinChunks: [LatinChunk] = []
+            var currentLatin = LatinChunk()
 
-        @inline(__always)
-        func tokenWeight(_ count: Int) -> Double {
-            (count > 16) ? (Double(count) / 3.5) : 1.8
-        }
+            var cyrillicBucket = MinorBucket()
+            var arabicBucket = MinorBucket()
+            var greekBucket = MinorBucket()
+            var devanagariBucket = MinorBucket()
 
-        func flushLatinChunk() {
-            if currentLatin.wordCount > 0 {
-                latinChunks.append(currentLatin)
-                currentLatin = LatinChunk()
+            var wordStartByte = -1
+            var wordScalarCount = 0
+            var wordPack: UInt64 = 0
+            var wordStopwordEligible = true
+            var wordHasNonASCII = false
+            var wordDiacritics: UInt8 = 0
+            var activeScript: ScriptKind?
+
+            @inline(__always)
+            func tokenWeight(_ count: Int) -> Double {
+                (count > 16) ? (Double(count) / 3.5) : 1.8
             }
-        }
 
-        func flushWord(end: String.Index) {
-            guard let start = wordStart, let kind = activeScript, wordScalarCount > 0 else {
-                wordStart = nil
+            @inline(__always)
+            func resetWord() {
+                wordStartByte = -1
                 wordScalarCount = 0
-                activeScript = nil
+                wordPack = 0
+                wordStopwordEligible = true
                 wordHasNonASCII = false
                 wordDiacritics = 0
-                return
-            }
-            let w = tokenWeight(wordScalarCount)
-            if kind == .latin {
-                currentLatin.wordCount &+= 1
-                currentLatin.totalLetters &+= wordScalarCount
-                currentLatin.units += w
-                let sOff = start.utf16Offset(in: text)
-                let eOff = end.utf16Offset(in: text)
-                if currentLatin.startUTF8 < 0 { currentLatin.startUTF8 = sOff }
-                currentLatin.endUTF8 = eOff
-                if wordDiacritics & 1 != 0 { currentLatin.hasESDiacritic = true }
-                if wordDiacritics & 2 != 0 { currentLatin.hasFRDiacritic = true }
-                if wordDiacritics & 4 != 0 { currentLatin.hasDEDiacritic = true }
-                if wordDiacritics & 8 != 0 { currentLatin.hasPTDiacritic = true }
-                scoreLatinWord(text[start..<end], hasNonASCII: wordHasNonASCII, into: &currentLatin)
-            } else {
-                var bucket = scriptWordBuckets[kind] ?? (words: [], units: 0)
-                bucket.words.append(start..<end)
-                bucket.units += w
-                scriptWordBuckets[kind] = bucket
-            }
-            wordStart = nil
-            wordScalarCount = 0
-            activeScript = nil
-            wordHasNonASCII = false
-            wordDiacritics = 0
-        }
-
-        let scalars = text.unicodeScalars
-        var idx = scalars.startIndex
-        let endIdx = scalars.endIndex
-
-        while idx < endIdx {
-            let scalar = scalars[idx]
-            let v = scalar.value
-
-            if v == 10 || v == 13 {
-                flushWord(end: idx)
-                flushLatinChunk()
-                idx = scalars.index(after: idx)
-                continue
-            }
-
-            // Skip whitespace-delimited URLs and email addresses inline in a single pass.
-            if (v == 104 || v == 72 || v == 119 || v == 87) && wordStart == nil {
-                if let skipEnd = matchURLTokenEnd(in: text, from: idx) {
-                    idx = skipEnd
-                    continue
-                }
-            }
-
-            if v > 32 && v < 127 && wordStart == nil && isEmailStartCandidate(scalar) {
-                // Only scan ahead when an '@' appears before whitespace.
-                if let skipEnd = matchEmailTokenEnd(in: text, from: idx) {
-                    idx = skipEnd
-                    continue
-                }
-            }
-
-            if let script = classifyScalar(scalar) {
-                switch script {
-                case .han, .kana, .hangul, .thai, .hebrew:
-                    flushWord(end: idx)
-                    switch script {
-                    case .han: hanUnits += 1.0
-                    case .kana: kanaUnits += 1.0
-                    case .hangul: hangulUnits += 1.0
-                    case .thai: thaiUnits += 0.5
-                    case .hebrew: hebrewUnits += 0.6
-                    default: break
-                    }
-                case .latin, .cyrillic, .arabic, .greek, .devanagari:
-                    if activeScript != script {
-                        flushWord(end: idx)
-                        activeScript = script
-                        wordStart = idx
-                    }
-                    wordScalarCount &+= 1
-                    if script == .latin && v >= 0x80 {
-                        wordHasNonASCII = true
-                        wordDiacritics |= diacriticMask(v)
-                    }
-                }
-            } else if activeScript == .latin && (v == 39 || v == 0x2019) && wordScalarCount > 0 {
-                wordScalarCount &+= 1
-            } else if v == 64 && wordStart != nil {
-                // Embedded '@' inside an ASCII token: abort the buffered word and skip the email tail.
-                wordStart = nil
-                wordScalarCount = 0
                 activeScript = nil
-                wordHasNonASCII = false
-                wordDiacritics = 0
-                var scan = scalars.index(after: idx)
-                while scan < endIdx {
-                    let sv = scalars[scan].value
-                    if sv <= 32 || sv >= 127 { break }
-                    scan = scalars.index(after: scan)
+            }
+
+            @inline(__always)
+            func flushLatinChunk() {
+                if currentLatin.wordCount > 0 {
+                    latinChunks.append(currentLatin)
+                    currentLatin = LatinChunk()
                 }
-                idx = scan
-                continue
-            } else {
-                flushWord(end: idx)
             }
-            idx = scalars.index(after: idx)
-        }
-        flushWord(end: endIdx)
-        flushLatinChunk()
 
-        var weights: [String: Double] = [:]
-
-        let cjkTotal = hanUnits + kanaUnits
-        if cjkTotal > 0 {
-            if kanaUnits > 0 && (kanaUnits / cjkTotal) >= 0.08 {
-                weights["ja", default: 0] += cjkTotal
-            } else {
-                if hanUnits > 0 { weights["zh", default: 0] += hanUnits }
-                if kanaUnits > 0 { weights["ja", default: 0] += kanaUnits }
+            @inline(__always)
+            func recordMinor(_ bucket: inout MinorBucket, start: Int, end: Int, weight: Double) {
+                bucket.units += weight
+                if bucket.byteCount < 160 {
+                    bucket.ranges.append((start, end))
+                    bucket.byteCount &+= (end &- start) &+ 1
+                }
             }
-        }
-        if hangulUnits > 0 { weights["ko", default: 0] += hangulUnits }
 
-        if !latinChunks.isEmpty {
-            let totalLatinLetters = latinChunks.reduce(0) { $0 + $1.totalLetters }
-            let totalLatinUnits = latinChunks.reduce(0.0) { $0 + $1.units }
-
-            if latinChunks.count == 1 || totalLatinLetters < 40 {
-                var merged = latinChunks[0]
-                if latinChunks.count > 1 {
-                    for chunk in latinChunks.dropFirst() {
-                        merged.enScore &+= chunk.enScore
-                        merged.esScore &+= chunk.esScore
-                        merged.frScore &+= chunk.frScore
-                        merged.deScore &+= chunk.deScore
-                        merged.itScore &+= chunk.itScore
-                        merged.ptScore &+= chunk.ptScore
-                        merged.hasESDiacritic = merged.hasESDiacritic || chunk.hasESDiacritic
-                        merged.hasFRDiacritic = merged.hasFRDiacritic || chunk.hasFRDiacritic
-                        merged.hasDEDiacritic = merged.hasDEDiacritic || chunk.hasDEDiacritic
-                        merged.hasPTDiacritic = merged.hasPTDiacritic || chunk.hasPTDiacritic
-                        merged.totalLetters &+= chunk.totalLetters
-                        merged.units += chunk.units
+            @inline(__always)
+            func flushWord(endByte: Int) {
+                guard let kind = activeScript, wordStartByte >= 0, wordScalarCount > 0 else {
+                    resetWord()
+                    return
+                }
+                let w = tokenWeight(wordScalarCount)
+                switch kind {
+                case .latin:
+                    currentLatin.wordCount &+= 1
+                    currentLatin.totalLetters &+= wordScalarCount
+                    currentLatin.units += w
+                    if currentLatin.startByte < 0 { currentLatin.startByte = wordStartByte }
+                    currentLatin.endByte = endByte
+                    currentLatin.diacritics |= wordDiacritics
+                    if wordStopwordEligible && !wordHasNonASCII && wordScalarCount >= 2 && wordScalarCount <= 5 {
+                        scoreLatinPack(wordPack, len: wordScalarCount, into: &currentLatin)
                     }
-                    merged.startUTF8 = latinChunks.first!.startUTF8
-                    merged.endUTF8 = latinChunks.last!.endUTF8
+                case .cyrillic:
+                    recordMinor(&cyrillicBucket, start: wordStartByte, end: endByte, weight: w)
+                case .arabic:
+                    recordMinor(&arabicBucket, start: wordStartByte, end: endByte, weight: w)
+                case .greek:
+                    recordMinor(&greekBucket, start: wordStartByte, end: endByte, weight: w)
+                case .devanagari:
+                    recordMinor(&devanagariBucket, start: wordStartByte, end: endByte, weight: w)
+                default:
+                    break
                 }
-                let lang = detectLatinChunk(merged, in: text)
-                weights[lang, default: 0] += totalLatinUnits
-            } else {
-                var shortUnits: Double = 0
-                var shortLetters = 0
-                var shortMerged = LatinChunk()
-                var dominantFallback: String?
-                var maxChunkUnits: Double = 0
+                resetWord()
+            }
 
-                for chunk in latinChunks {
-                    if chunk.totalLetters >= 18 && chunk.wordCount >= 4 {
-                        let lang = detectLatinChunk(chunk, in: text)
-                        weights[lang, default: 0] += chunk.units
-                        if chunk.units > maxChunkUnits {
-                            maxChunkUnits = chunk.units
-                            dominantFallback = lang
+            var i = 0
+            while i < len {
+                let b = buf[i]
+                if b < 0x80 {
+                    if (b >= 97 && b <= 122) || (b >= 65 && b <= 90) {
+                        if wordStartByte < 0 {
+                            if (b == 104 || b == 72 || b == 119 || b == 87),
+                               let skipEnd = matchURLTokenEnd(buf, from: i, len: len) {
+                                i = skipEnd
+                                continue
+                            }
+                            activeScript = .latin
+                            wordStartByte = i
+                            wordScalarCount = 1
+                            wordPack = UInt64(lowerASCII(b))
+                            wordStopwordEligible = true
+                            wordHasNonASCII = false
+                            wordDiacritics = 0
+                        } else if activeScript == .latin {
+                            if wordStopwordEligible && wordScalarCount < 6 {
+                                wordPack = (wordPack << 8) | UInt64(lowerASCII(b))
+                            } else if wordScalarCount >= 6 {
+                                wordStopwordEligible = false
+                            }
+                            wordScalarCount &+= 1
+                        } else {
+                            flushWord(endByte: i)
+                            activeScript = .latin
+                            wordStartByte = i
+                            wordScalarCount = 1
+                            wordPack = UInt64(lowerASCII(b))
+                            wordStopwordEligible = true
+                            wordHasNonASCII = false
+                            wordDiacritics = 0
                         }
+                        i &+= 1
+                        continue
+                    }
+
+                    if b == 10 || b == 13 {
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        flushLatinChunk()
+                        i &+= 1
+                        continue
+                    }
+
+                    if b == 64 && wordStartByte >= 0 {
+                        resetWord()
+                        i = skipASCIIToken(buf, from: i &+ 1, len: len)
+                        continue
+                    }
+
+                    if b == 39 && activeScript == .latin && wordScalarCount > 0 {
+                        wordScalarCount &+= 1
+                        wordStopwordEligible = false
+                        i &+= 1
+                        continue
+                    }
+
+                    if (b == 46 || b == 95 || b == 45 || b == 43) && activeScript == .latin && !wordHasNonASCII && wordStartByte >= 0 {
+                        if let emailEnd = matchEmailTailEnd(buf, from: i &+ 1, len: len) {
+                            resetWord()
+                            i = emailEnd
+                            continue
+                        }
+                        flushWord(endByte: i)
+                        i &+= 1
+                        continue
+                    }
+
+                    if wordStartByte < 0 && b >= 48 && b <= 57 {
+                        if let emailEnd = matchEmailTokenEnd(buf, from: i, len: len) {
+                            i = emailEnd
+                            continue
+                        }
+                    }
+
+                    if wordStartByte >= 0 { flushWord(endByte: i) }
+                    i &+= 1
+                    continue
+                }
+
+                let v: UInt32
+                let step: Int
+                if b >= 0xC2 && b <= 0xDF && i &+ 1 < len {
+                    let b1 = buf[i &+ 1]
+                    if (b1 & 0xC0) == 0x80 {
+                        v = (UInt32(b & 0x1F) << 6) | UInt32(b1 & 0x3F)
+                        step = 2
                     } else {
-                        shortUnits += chunk.units
-                        shortLetters &+= chunk.totalLetters
-                        shortMerged.enScore &+= chunk.enScore
-                        shortMerged.esScore &+= chunk.esScore
-                        shortMerged.frScore &+= chunk.frScore
-                        shortMerged.deScore &+= chunk.deScore
-                        shortMerged.itScore &+= chunk.itScore
-                        shortMerged.ptScore &+= chunk.ptScore
-                        if shortMerged.startUTF8 < 0 { shortMerged.startUTF8 = chunk.startUTF8 }
-                        shortMerged.endUTF8 = chunk.endUTF8
-                        shortMerged.totalLetters = shortLetters
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        i &+= 1
+                        continue
+                    }
+                } else if b >= 0xE0 && b <= 0xEF && i &+ 2 < len {
+                    let b1 = buf[i &+ 1]
+                    let b2 = buf[i &+ 2]
+                    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
+                        v = (UInt32(b & 0x0F) << 12) | (UInt32(b1 & 0x3F) << 6) | UInt32(b2 & 0x3F)
+                        step = 3
+                    } else {
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        i &+= 1
+                        continue
+                    }
+                } else if b >= 0xF0 && b <= 0xF7 && i &+ 3 < len {
+                    let b1 = buf[i &+ 1]
+                    let b2 = buf[i &+ 2]
+                    let b3 = buf[i &+ 3]
+                    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
+                        v = (UInt32(b & 0x07) << 18) | (UInt32(b1 & 0x3F) << 12) | (UInt32(b2 & 0x3F) << 6) | UInt32(b3 & 0x3F)
+                        step = 4
+                    } else {
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        i &+= 1
+                        continue
+                    }
+                } else {
+                    if wordStartByte >= 0 { flushWord(endByte: i) }
+                    i &+= 1
+                    continue
+                }
+
+                if v >= 0x4E00 && v <= 0x9FFF {
+                    if wordStartByte >= 0 { flushWord(endByte: i) }
+                    hanUnits += 1.0
+                } else if let script = classifyNonASCIIScalar(v) {
+                    switch script {
+                    case .han:
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        hanUnits += 1.0
+                    case .kana:
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        kanaUnits += 1.0
+                    case .hangul:
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        hangulUnits += 1.0
+                    case .thai:
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        thaiUnits += 0.5
+                    case .hebrew:
+                        if wordStartByte >= 0 { flushWord(endByte: i) }
+                        hebrewUnits += 0.6
+                    case .latin:
+                        if activeScript != .latin {
+                            if wordStartByte >= 0 { flushWord(endByte: i) }
+                            activeScript = .latin
+                            wordStartByte = i
+                        }
+                        wordScalarCount &+= 1
+                        wordHasNonASCII = true
+                        wordStopwordEligible = false
+                        wordDiacritics |= diacriticMask(v)
+                    case .cyrillic, .arabic, .greek, .devanagari:
+                        if activeScript != script {
+                            if wordStartByte >= 0 { flushWord(endByte: i) }
+                            activeScript = script
+                            wordStartByte = i
+                        }
+                        wordScalarCount &+= 1
+                    }
+                } else if activeScript == .latin && v == 0x2019 && wordScalarCount > 0 {
+                    wordScalarCount &+= 1
+                    wordStopwordEligible = false
+                } else if wordStartByte >= 0 {
+                    flushWord(endByte: i)
+                }
+                i &+= step
+            }
+            if wordStartByte >= 0 { flushWord(endByte: len) }
+            flushLatinChunk()
+
+            var weights: [String: Double] = [:]
+            weights.reserveCapacity(4)
+
+            let cjkTotal = hanUnits + kanaUnits
+            if cjkTotal > 0 {
+                if kanaUnits > 0 && (kanaUnits / cjkTotal) >= 0.08 {
+                    weights["ja", default: 0] += cjkTotal
+                } else {
+                    if hanUnits > 0 { weights["zh", default: 0] += hanUnits }
+                    if kanaUnits > 0 { weights["ja", default: 0] += kanaUnits }
+                }
+            }
+            if hangulUnits > 0 { weights["ko", default: 0] += hangulUnits }
+
+            if !latinChunks.isEmpty {
+                var totalLatinLetters = 0
+                var totalLatinUnits = 0.0
+                for chunk in latinChunks {
+                    totalLatinLetters &+= chunk.totalLetters
+                    totalLatinUnits += chunk.units
+                }
+
+                if latinChunks.count == 1 || totalLatinLetters < 40 {
+                    var merged = latinChunks[0]
+                    var sampleRanges: [(Int, Int)] = []
+                    if latinChunks.count > 1 {
+                        var sampleBytes = 0
+                        for chunk in latinChunks {
+                            if sampleBytes < 240 && chunk.startByte >= 0 && chunk.endByte > chunk.startByte {
+                                sampleRanges.append((chunk.startByte, chunk.endByte))
+                                sampleBytes &+= (chunk.endByte &- chunk.startByte) &+ 1
+                            }
+                        }
+                        for chunk in latinChunks.dropFirst() {
+                            merged.enScore &+= chunk.enScore
+                            merged.esScore &+= chunk.esScore
+                            merged.frScore &+= chunk.frScore
+                            merged.deScore &+= chunk.deScore
+                            merged.itScore &+= chunk.itScore
+                            merged.ptScore &+= chunk.ptScore
+                            merged.diacritics |= chunk.diacritics
+                            merged.totalLetters &+= chunk.totalLetters
+                            merged.units += chunk.units
+                        }
+                    }
+                    let lang = detectLatinChunk(merged, buf: buf, ranges: sampleRanges)
+                    weights[lang, default: 0] += totalLatinUnits
+                } else {
+                    var shortUnits: Double = 0
+                    var shortLetters = 0
+                    var shortMerged = LatinChunk()
+                    var shortRanges: [(Int, Int)] = []
+                    var shortSampleBytes = 0
+                    var dominantFallback: String?
+                    var maxChunkUnits: Double = 0
+
+                    for chunk in latinChunks {
+                        if chunk.totalLetters >= 18 && chunk.wordCount >= 4 {
+                            let lang = detectLatinChunk(chunk, buf: buf, ranges: [])
+                            weights[lang, default: 0] += chunk.units
+                            if chunk.units > maxChunkUnits {
+                                maxChunkUnits = chunk.units
+                                dominantFallback = lang
+                            }
+                        } else {
+                            shortUnits += chunk.units
+                            shortLetters &+= chunk.totalLetters
+                            shortMerged.enScore &+= chunk.enScore
+                            shortMerged.esScore &+= chunk.esScore
+                            shortMerged.frScore &+= chunk.frScore
+                            shortMerged.deScore &+= chunk.deScore
+                            shortMerged.itScore &+= chunk.itScore
+                            shortMerged.ptScore &+= chunk.ptScore
+                            shortMerged.diacritics |= chunk.diacritics
+                            shortMerged.totalLetters = shortLetters
+                            if shortSampleBytes < 240 && chunk.startByte >= 0 && chunk.endByte > chunk.startByte {
+                                shortRanges.append((chunk.startByte, chunk.endByte))
+                                shortSampleBytes &+= (chunk.endByte &- chunk.startByte) &+ 1
+                            }
+                        }
+                    }
+                    if shortUnits > 0 {
+                        let lang: String
+                        if let dominantFallback, shortLetters < 18 || (shortMerged.diacritics == 0 && shortMerged.maxScore < 5) {
+                            lang = dominantFallback
+                        } else {
+                            lang = detectLatinChunk(shortMerged, buf: buf, ranges: shortRanges)
+                        }
+                        weights[lang, default: 0] += shortUnits
                     }
                 }
-                if shortUnits > 0 {
-                    let lang = (dominantFallback != nil && shortLetters < 18)
-                        ? dominantFallback!
-                        : detectLatinChunk(shortMerged, in: text)
-                    weights[lang, default: 0] += shortUnits
+            }
+
+            if cyrillicBucket.units > 0 {
+                let lang = detectMinorScript(buf: buf, ranges: cyrillicBucket.ranges, fallback: "ru")
+                weights[lang, default: 0] += cyrillicBucket.units
+            }
+            if arabicBucket.units > 0 {
+                let lang = detectMinorScript(buf: buf, ranges: arabicBucket.ranges, fallback: "ar")
+                weights[lang, default: 0] += arabicBucket.units
+            }
+            if greekBucket.units > 0 {
+                let lang = detectMinorScript(buf: buf, ranges: greekBucket.ranges, fallback: "el")
+                weights[lang, default: 0] += greekBucket.units
+            }
+            if devanagariBucket.units > 0 {
+                let lang = detectMinorScript(buf: buf, ranges: devanagariBucket.ranges, fallback: "hi")
+                weights[lang, default: 0] += devanagariBucket.units
+            }
+            if thaiUnits > 0 { weights["th", default: 0] += thaiUnits }
+            if hebrewUnits > 0 { weights["he", default: 0] += hebrewUnits }
+
+            let totalUnits = weights.values.reduce(0, +)
+            guard totalUnits >= effectiveMinUnits else { return .insufficientText }
+
+            var breakdown: [String: Double] = [:]
+            breakdown.reserveCapacity(weights.count)
+            var topCode = ""
+            var topRatio = -1.0
+            for (k, v) in weights {
+                let ratio = v / totalUnits
+                breakdown[k] = ratio
+                if ratio > topRatio {
+                    topRatio = ratio
+                    topCode = k
                 }
             }
-        }
-
-        for (kind, fallback) in minorScriptFallbacks {
-            if let bucket = scriptWordBuckets[kind], bucket.units > 0 {
-                let lang = detectMinorScript(text: text, ranges: bucket.words, fallback: fallback)
-                weights[lang, default: 0] += bucket.units
+            guard !topCode.isEmpty else { return .insufficientText }
+            if topRatio >= clampedThreshold {
+                return .detected(languageCode: topCode, ratio: topRatio, breakdown: breakdown)
             }
+            return .bilingualAmbiguous(breakdown: breakdown)
         }
-        if thaiUnits > 0 { weights["th", default: 0] += thaiUnits }
-        if hebrewUnits > 0 { weights["he", default: 0] += hebrewUnits }
-
-        let totalUnits = weights.values.reduce(0, +)
-        guard totalUnits >= effectiveMinUnits else { return .insufficientText }
-
-        var breakdown: [String: Double] = [:]
-        breakdown.reserveCapacity(weights.count)
-        var topCode = ""
-        var topRatio = -1.0
-        for (k, v) in weights {
-            let ratio = v / totalUnits
-            breakdown[k] = ratio
-            if ratio > topRatio {
-                topRatio = ratio
-                topCode = k
-            }
-        }
-        guard !topCode.isEmpty else { return .insufficientText }
-        if topRatio >= clampedThreshold {
-            return .detected(languageCode: topCode, ratio: topRatio, breakdown: breakdown)
-        }
-        return .bilingualAmbiguous(breakdown: breakdown)
     }
 
     @inline(__always)
-    private static func isEmailStartCandidate(_ scalar: Unicode.Scalar) -> Bool {
-        let v = scalar.value
-        return (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122)
+    private static func lowerASCII(_ b: UInt8) -> UInt8 {
+        (b >= 65 && b <= 90) ? (b &+ 32) : b
     }
 
-    private static func matchURLTokenEnd(in text: String, from start: String.Index) -> String.Index? {
-        let utf8 = text.utf8
-        let remaining = utf8.distance(from: start, to: utf8.endIndex)
-        guard remaining >= 8 else { return nil }
-
-        func eqCI(_ offset: Int, _ target: UInt8) -> Bool {
-            let i = utf8.index(start, offsetBy: offset)
-            let b = utf8[i]
-            return ((b >= 65 && b <= 90) ? (b &+ 32) : b) == target
-        }
-
-        let isHTTP = eqCI(0, 104) && eqCI(1, 116) && eqCI(2, 116) && eqCI(3, 112)
-            && ((eqCI(4, 58) && eqCI(5, 47) && eqCI(6, 47))
-                || (eqCI(4, 115) && eqCI(5, 58) && eqCI(6, 47) && eqCI(7, 47)))
-        let isWWW = eqCI(0, 119) && eqCI(1, 119) && eqCI(2, 119) && eqCI(3, 46)
-        guard isHTTP || isWWW else { return nil }
-
+    @inline(__always)
+    private static func skipASCIIToken(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, len: Int) -> Int {
         var cur = start
-        while cur < utf8.endIndex {
-            let b = utf8[cur]
+        while cur < len {
+            let b = buf[cur]
             if b <= 32 || b >= 127 { break }
-            cur = utf8.index(after: cur)
+            cur &+= 1
         }
         return cur
     }
 
-    private static func matchEmailTokenEnd(in text: String, from start: String.Index) -> String.Index? {
-        let utf8 = text.utf8
+    @inline(__always)
+    private static func matchURLTokenEnd(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, len: Int) -> Int? {
+        guard len &- start >= 8 else { return nil }
+        let b0 = lowerASCII(buf[start])
+        let isHTTP = b0 == 104
+            && lowerASCII(buf[start &+ 1]) == 116
+            && lowerASCII(buf[start &+ 2]) == 116
+            && lowerASCII(buf[start &+ 3]) == 112
+            && ((buf[start &+ 4] == 58 && buf[start &+ 5] == 47 && buf[start &+ 6] == 47)
+                || (lowerASCII(buf[start &+ 4]) == 115 && buf[start &+ 5] == 58 && buf[start &+ 6] == 47 && buf[start &+ 7] == 47))
+        let isWWW = b0 == 119
+            && lowerASCII(buf[start &+ 1]) == 119
+            && lowerASCII(buf[start &+ 2]) == 119
+            && buf[start &+ 3] == 46
+        guard isHTTP || isWWW else { return nil }
+        return skipASCIIToken(buf, from: start, len: len)
+    }
+
+    @inline(__always)
+    private static func matchEmailTailEnd(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, len: Int) -> Int? {
+        let limit = min(len, start &+ 40)
         var cur = start
         var sawAt = false
         var sawDotAfterAt = false
         var charsAfterDot = 0
-        while cur < utf8.endIndex {
-            let b = utf8[cur]
+        while cur < limit {
+            let b = buf[cur]
+            if b <= 32 || b >= 127 { break }
+            if b == 64 {
+                sawAt = true
+            } else if sawAt {
+                if b == 46 {
+                    sawDotAfterAt = true
+                    charsAfterDot = 0
+                } else if sawDotAfterAt {
+                    charsAfterDot &+= 1
+                }
+            }
+            cur &+= 1
+        }
+        guard sawAt else { return nil }
+        if cur < len && buf[cur] > 32 && buf[cur] < 127 {
+            while cur < len {
+                let b = buf[cur]
+                if b <= 32 || b >= 127 { break }
+                if b == 46 {
+                    sawDotAfterAt = true
+                    charsAfterDot = 0
+                } else if sawDotAfterAt {
+                    charsAfterDot &+= 1
+                }
+                cur &+= 1
+            }
+        }
+        return (sawDotAfterAt && charsAfterDot >= 2) ? cur : nil
+    }
+
+    @inline(__always)
+    private static func matchEmailTokenEnd(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, len: Int) -> Int? {
+        let limit = min(len, start &+ 40)
+        var cur = start
+        var sawAt = false
+        var sawDotAfterAt = false
+        var charsAfterDot = 0
+        while cur < limit {
+            let b = buf[cur]
             if b <= 32 || b >= 127 { break }
             if b == 64 {
                 if cur == start { return nil }
@@ -370,122 +563,125 @@ public enum DocumentLanguageAnalyzer {
                     charsAfterDot &+= 1
                 }
             }
-            cur = utf8.index(after: cur)
+            cur &+= 1
         }
-        return (sawAt && sawDotAfterAt && charsAfterDot >= 2) ? cur : nil
+        guard sawAt else { return nil }
+        if cur < len && buf[cur] > 32 && buf[cur] < 127 {
+            while cur < len {
+                let b = buf[cur]
+                if b <= 32 || b >= 127 { break }
+                if b == 46 {
+                    sawDotAfterAt = true
+                    charsAfterDot = 0
+                } else if sawDotAfterAt {
+                    charsAfterDot &+= 1
+                }
+                cur &+= 1
+            }
+        }
+        return (sawDotAfterAt && charsAfterDot >= 2) ? cur : nil
     }
 
     @inline(__always)
     private static func diacriticMask(_ v: UInt32) -> UInt8 {
         switch v {
-        case 0x00F1, 0x00D1, 0x00BF, 0x00A1: return 1          // es: ñ ¿ ¡
-        case 0x0153, 0x0152, 0x00E8, 0x00EA, 0x00EB, 0x00EE, 0x00EF, 0x00FB, 0x00E0: return 2 // fr
-        case 0x00DF, 0x00E4, 0x00F6, 0x00FC, 0x00C4, 0x00D6, 0x00DC: return 4 // de: ß ä ö ü
-        case 0x00E3, 0x00F5, 0x00C3, 0x00D5: return 8          // pt: ã õ
+        case 0x00F1, 0x00D1, 0x00BF, 0x00A1: return 1
+        case 0x0153, 0x0152, 0x00E8, 0x00EA, 0x00EB, 0x00EE, 0x00EF, 0x00FB, 0x00E0: return 2
+        case 0x00DF, 0x00E4, 0x00F6, 0x00FC, 0x00C4, 0x00D6, 0x00DC: return 4
+        case 0x00E3, 0x00F5, 0x00C3, 0x00D5: return 8
         default: return 0
         }
     }
 
     @inline(__always)
-    private static func lowerASCII(_ b: UInt8) -> UInt8 {
-        (b >= 65 && b <= 90) ? (b &+ 32) : b
-    }
-
-    private static func scoreLatinWord(_ word: Substring, hasNonASCII: Bool, into chunk: inout LatinChunk) {
-        if hasNonASCII { return }
-        let utf8 = word.utf8
-        let len = utf8.count
-        guard len >= 2 && len <= 6 else { return }
-        let s = utf8.startIndex
-        @inline(__always) func b(_ i: Int) -> UInt8 { lowerASCII(utf8[utf8.index(s, offsetBy: i)]) }
-
+    private static func scoreLatinPack(_ pack: UInt64, len: Int, into chunk: inout LatinChunk) {
         switch len {
         case 2:
-            let c0 = b(0), c1 = b(1)
-            if (c0 == 111 && c1 == 102) || (c0 == 116 && c1 == 111) || (c0 == 105 && c1 == 115)
-                || (c0 == 105 && c1 == 110) || (c0 == 111 && c1 == 110) || (c0 == 97 && c1 == 116)
-                || (c0 == 98 && c1 == 121) || (c0 == 111 && c1 == 114) || (c0 == 97 && c1 == 115) {
+            switch pack {
+            case 0x6F66, 0x746F, 0x6973, 0x696E, 0x6F6E, 0x6174, 0x6279, 0x6F72, 0x6173:
                 chunk.enScore &+= 2
-            } else if (c0 == 101 && c1 == 108) || (c0 == 101 && c1 == 110) || (c0 == 101 && c1 == 115) {
+            case 0x656C, 0x656E, 0x6573:
                 chunk.esScore &+= 2
-            } else if (c0 == 108 && c1 == 101) || (c0 == 101 && c1 == 116) || (c0 == 100 && c1 == 117)
-                || (c0 == 97 && c1 == 117) || (c0 == 99 && c1 == 101) || (c0 == 117 && c1 == 110) {
+            case 0x6C65, 0x6574, 0x6475, 0x6175, 0x6365, 0x756E:
                 chunk.frScore &+= 2
-            } else if (c0 == 108 && c1 == 97) {
+            case 0x6C61:
                 chunk.esScore &+= 1; chunk.frScore &+= 1; chunk.itScore &+= 1
-            } else if (c0 == 100 && c1 == 101) {
+            case 0x6465:
                 chunk.esScore &+= 1; chunk.frScore &+= 1; chunk.ptScore &+= 1
-            } else if (c0 == 105 && c1 == 108) || (c0 == 100 && c1 == 105) {
+            case 0x696C, 0x6469:
                 chunk.itScore &+= 2
-            } else if (c0 == 122 && c1 == 117) || (c0 == 105 && c1 == 109) {
+            case 0x7A75, 0x696D:
                 chunk.deScore &+= 2
-            } else if (c0 == 100 && c1 == 111) || (c0 == 110 && c1 == 97) || (c0 == 110 && c1 == 111) {
+            case 0x646F, 0x6E61, 0x6E6F:
                 chunk.ptScore &+= 2
+            default:
+                break
             }
         case 3:
-            let c0 = b(0), c1 = b(1), c2 = b(2)
-            if (c0 == 116 && c1 == 104 && c2 == 101) || (c0 == 97 && c1 == 110 && c2 == 100)
-                || (c0 == 102 && c1 == 111 && c2 == 114) || (c0 == 97 && c1 == 114 && c2 == 101)
-                || (c0 == 110 && c1 == 111 && c2 == 116) || (c0 == 111 && c1 == 117 && c2 == 114)
-                || (c0 == 104 && c1 == 97 && c2 == 115) {
+            switch pack {
+            case 0x746865, 0x616E64, 0x666F72, 0x617265, 0x6E6F74, 0x6F7572, 0x686173:
                 chunk.enScore &+= 3
-            } else if (c0 == 108 && c1 == 111 && c2 == 115) || (c0 == 108 && c1 == 97 && c2 == 115)
-                || (c0 == 100 && c1 == 101 && c2 == 108) || (c0 == 117 && c1 == 110 && c2 == 97)
-                || (c0 == 112 && c1 == 111 && c2 == 114) {
+            case 0x6C6F73, 0x6C6173, 0x64656C, 0x756E61, 0x706F72:
                 chunk.esScore &+= 3
-            } else if (c0 == 108 && c1 == 101 && c2 == 115) || (c0 == 100 && c1 == 101 && c2 == 115)
-                || (c0 == 117 && c1 == 110 && c2 == 101) || (c0 == 101 && c1 == 115 && c2 == 116)
-                || (c0 == 97 && c1 == 117 && c2 == 120) || (c0 == 115 && c1 == 117 && c2 == 114) {
+            case 0x6C6573, 0x646573, 0x756E65, 0x657374, 0x617578, 0x737572:
                 chunk.frScore &+= 3
-            } else if (c0 == 100 && c1 == 101 && c2 == 114) || (c0 == 100 && c1 == 105 && c2 == 101)
-                || (c0 == 100 && c1 == 97 && c2 == 115) || (c0 == 117 && c1 == 110 && c2 == 100)
-                || (c0 == 105 && c1 == 115 && c2 == 116) || (c0 == 118 && c1 == 111 && c2 == 110) {
+            case 0x646572, 0x646965, 0x646173, 0x756E64, 0x697374, 0x766F6E:
                 chunk.deScore &+= 3
-            } else if (c0 == 99 && c1 == 104 && c2 == 101) || (c0 == 103 && c1 == 108 && c2 == 105)
-                || (c0 == 112 && c1 == 101 && c2 == 114) || (c0 == 99 && c1 == 111 && c2 == 110) {
+            case 0x636865, 0x676C69, 0x706572, 0x636F6E:
                 chunk.itScore &+= 3
-            } else if (c0 == 113 && c1 == 117 && c2 == 101) {
+            case 0x717565:
                 chunk.esScore &+= 2; chunk.frScore &+= 2; chunk.ptScore &+= 2
-            } else if (c0 == 99 && c1 == 111 && c2 == 109) || (c0 == 100 && c1 == 111 && c2 == 115) {
+            case 0x636F6D, 0x646F73:
                 chunk.ptScore &+= 3
+            default:
+                break
             }
         case 4:
-            let w = word.utf8.map(lowerASCII)
-            if w == [116, 104, 105, 115] || w == [116, 104, 97, 116] || w == [119, 105, 116, 104] || w == [102, 114, 111, 109] || w == [104, 97, 118, 101] || w == [119, 105, 108, 108] {
+            switch pack {
+            case 0x74686973, 0x74686174, 0x77697468, 0x66726F6D, 0x68617665, 0x77696C6C:
                 chunk.enScore &+= 4
-            } else if w == [112, 97, 114, 97] || w == [101, 115, 116, 101] || w == [101, 115, 116, 97] || w == [99, 111, 109, 111] {
+            case 0x70617261, 0x65737465, 0x65737461, 0x636F6D6F:
                 chunk.esScore &+= 3
-            } else if w == [100, 97, 110, 115] || w == [112, 111, 117, 114] || w == [97, 118, 101, 99] || w == [115, 111, 110, 116] || w == [112, 108, 117, 115] {
+            case 0x64616E73, 0x706F7572, 0x61766563, 0x736F6E74, 0x706C7573:
                 chunk.frScore &+= 4
-            } else if w == [110, 105, 99, 104] || w == [101, 105, 110, 101] || w == [97, 117, 99, 104] || w == [115, 105, 110, 100] {
+            case 0x6E696368, 0x65696E65, 0x61756368, 0x73696E64:
                 chunk.deScore &+= 4
-            } else if w == [100, 101, 108, 108] || w == [115, 111, 110, 111] || w == [110, 101, 108, 108] {
+            case 0x64656C6C, 0x736F6E6F, 0x6E656C6C:
                 chunk.itScore &+= 3
+            default:
+                break
             }
         case 5:
-            let w = word.utf8.map(lowerASCII)
-            if w == [119, 104, 105, 99, 104] || w == [116, 104, 101, 105, 114] || w == [111, 116, 104, 101, 114] {
+            switch pack {
+            case 0x7768696368, 0x7468656972, 0x6F74686572:
                 chunk.enScore &+= 4
-            } else if w == [115, 111, 98, 114, 101] || w == [101, 110, 116, 114, 101] || w == [104, 97, 115, 116, 97] {
+            case 0x736F627265, 0x656E747265, 0x6861737461:
                 chunk.esScore &+= 3
-            } else if w == [110, 105, 99, 104, 116] || w == [101, 105, 110, 101, 114] {
+            case 0x6E69636874, 0x65696E6572:
                 chunk.deScore &+= 4
+            default:
+                break
             }
         default:
             break
         }
     }
 
-    private static func detectLatinChunk(_ chunk: LatinChunk, in text: String) -> String {
+    private static func detectLatinChunk(
+        _ chunk: LatinChunk,
+        buf: UnsafeBufferPointer<UInt8>,
+        ranges: [(Int, Int)]
+    ) -> String {
         guard chunk.totalLetters >= 18 else { return "en" }
 
+        let d = chunk.diacritics
         let scores: [(String, Int)] = [
             ("en", chunk.enScore),
-            ("es", chunk.esScore + (chunk.hasESDiacritic ? 4 : 0)),
-            ("fr", chunk.frScore + (chunk.hasFRDiacritic ? 4 : 0)),
-            ("de", chunk.deScore + (chunk.hasDEDiacritic ? 4 : 0)),
+            ("es", chunk.esScore + ((d & 1 != 0) ? 4 : 0)),
+            ("fr", chunk.frScore + ((d & 2 != 0) ? 4 : 0)),
+            ("de", chunk.deScore + ((d & 4 != 0) ? 4 : 0)),
             ("it", chunk.itScore),
-            ("pt", chunk.ptScore + (chunk.hasPTDiacritic ? 4 : 0))
+            ("pt", chunk.ptScore + ((d & 8 != 0) ? 4 : 0))
         ]
         var best = ("en", 0)
         var runnerUp = 0
@@ -501,12 +697,28 @@ public enum DocumentLanguageAnalyzer {
             return best.0
         }
 
-        // Fall back to shared NLLanguageRecognizer on a bounded slice when stopwords are ambiguous.
-        guard chunk.startUTF8 >= 0, chunk.endUTF8 > chunk.startUTF8 else { return "en" }
-        let start = String.Index(utf16Offset: chunk.startUTF8, in: text)
-        let maxEnd = min(chunk.endUTF8, chunk.startUTF8 + 240)
-        let end = String.Index(utf16Offset: maxEnd, in: text)
-        let sample = String(text[start..<end])
+        let sample: String
+        if !ranges.isEmpty {
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(240)
+            for (s, e) in ranges {
+                let sliceEnd = min(e, s &+ max(0, 240 &- bytes.count))
+                guard sliceEnd > s else { break }
+                if !bytes.isEmpty { bytes.append(32) }
+                bytes.append(contentsOf: buf[s..<sliceEnd])
+                if bytes.count >= 240 { break }
+            }
+            sample = String(decoding: bytes, as: UTF8.self)
+        } else if chunk.startByte >= 0 && chunk.endByte > chunk.startByte {
+            var maxEnd = min(chunk.endByte, chunk.startByte &+ 240)
+            while maxEnd > chunk.startByte && maxEnd < buf.count && (buf[maxEnd] & 0xC0) == 0x80 {
+                maxEnd &-= 1
+            }
+            sample = String(decoding: buf[chunk.startByte..<maxEnd], as: UTF8.self)
+        } else {
+            return "en"
+        }
+        guard !sample.isEmpty else { return "en" }
         return detectLatinWithNL(sample)
     }
 
@@ -524,16 +736,20 @@ public enum DocumentLanguageAnalyzer {
         }
     }
 
-    private static func detectMinorScript(text: String, ranges: [Range<String.Index>], fallback: String) -> String {
-        var joined = ""
-        joined.reserveCapacity(160)
-        for r in ranges {
-            if !joined.isEmpty { joined.append(" ") }
-            joined.append(contentsOf: text[r])
-            if joined.count >= 160 { break }
+    private static func detectMinorScript(
+        buf: UnsafeBufferPointer<UInt8>,
+        ranges: [(Int, Int)],
+        fallback: String
+    ) -> String {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(160)
+        for (s, e) in ranges {
+            if !bytes.isEmpty { bytes.append(32) }
+            bytes.append(contentsOf: buf[s..<e])
+            if bytes.count >= 160 { break }
         }
-        guard joined.count >= 12 else { return fallback }
-        let sample = joined
+        let sample = String(decoding: bytes, as: UTF8.self)
+        guard sample.count >= 12 else { return fallback }
         return withRecognizer { recognizer in
             recognizer.processString(sample)
             guard let best = recognizer.languageHypotheses(withMaximum: 1).first, best.value >= 0.55 else {
@@ -553,14 +769,9 @@ public enum DocumentLanguageAnalyzer {
     }
 
     @inline(__always)
-    private static func classifyScalar(_ scalar: Unicode.Scalar) -> ScriptKind? {
-        let v = scalar.value
-        if v < 0x80 {
-            if (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) { return .latin }
-            return nil
-        }
+    private static func classifyNonASCIIScalar(_ v: UInt32) -> ScriptKind? {
         switch v {
-        case 0x4E00...0x9FFF, 0x3400...0x4DBF, 0xF900...0xFAFF,
+        case 0x3400...0x4DBF, 0xF900...0xFAFF,
              0x20000...0x2A6DF, 0x2A700...0x2B73F, 0x2B740...0x2B81F,
              0x2B820...0x2CEAF, 0x2CEB0...0x2EBEF, 0x2F800...0x2FA1F:
             return .han

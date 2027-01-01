@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct SwitchContext: Equatable, Sendable {
     public let bundleIdentifier: String
@@ -64,6 +65,64 @@ public enum RuleResolver {
         "com.apple.loginwindow", "com.apple.ScreenSaver.Engine"
     ]
 
+    private struct AppRuleCacheEntry: Sendable {
+        let snapshot: [AppRule]
+        let baseAddr: UInt
+        let count: Int
+        let enabledByBundleID: [String: AppRule]
+    }
+
+    private static let maxCachedAppIndexes = 8
+    private static let appRuleCache = OSAllocatedUnfairLock<[AppRuleCacheEntry]>(initialState: [])
+
+    private static func enabledAppRule(for bundleID: String, in rules: [AppRule]) -> AppRule? {
+        guard !rules.isEmpty else { return nil }
+        let identity = rules.withContiguousStorageIfAvailable { buf -> (UInt, Int) in
+            (buf.baseAddress.map { UInt(bitPattern: $0) } ?? 0, buf.count)
+        } ?? (0, rules.count)
+
+        guard identity.0 != 0 else {
+            return rules.first { $0.bundleIdentifier == bundleID && $0.isEnabled }
+        }
+
+        if let hit = appRuleCache.withLock({ entries -> [String: AppRule]? in
+            for i in 0..<entries.count {
+                if entries[i].baseAddr == identity.0 && entries[i].count == identity.1 {
+                    let entry = entries[i]
+                    if i != 0 {
+                        entries.remove(at: i)
+                        entries.insert(entry, at: 0)
+                    }
+                    return entry.enabledByBundleID
+                }
+            }
+            return nil
+        }) {
+            return hit[bundleID]
+        }
+
+        var map: [String: AppRule] = [:]
+        map.reserveCapacity(rules.count)
+        for rule in rules where rule.isEnabled {
+            if map[rule.bundleIdentifier] == nil {
+                map[rule.bundleIdentifier] = rule
+            }
+        }
+        let enabledMap = map
+        appRuleCache.withLock { entries in
+            for i in 0..<entries.count {
+                if entries[i].baseAddr == identity.0 && entries[i].count == identity.1 {
+                    return
+                }
+            }
+            entries.insert(AppRuleCacheEntry(snapshot: rules, baseAddr: identity.0, count: identity.1, enabledByBundleID: enabledMap), at: 0)
+            if entries.count > maxCachedAppIndexes {
+                entries.removeLast(entries.count - maxCachedAppIndexes)
+            }
+        }
+        return enabledMap[bundleID]
+    }
+
     @inline(__always) public static func appContextKey(bundleIdentifier: String) -> String { "app:\(bundleIdentifier)" }
     @inline(__always) public static func urlContextKey(ruleID: UUID) -> String { "url:\(ruleID.uuidString)" }
     @inline(__always) public static func ephemeralDomainContextKey(browserBundleID: String, host: String) -> String {
@@ -78,15 +137,14 @@ public enum RuleResolver {
         manualOverrides: [String: String] = [:],
         isPaused: Bool
     ) -> SwitchDecision {
-        let appKey = appContextKey(bundleIdentifier: context.bundleIdentifier)
         if isPaused {
-            return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .paused)
+            return SwitchDecision(targetInputSourceID: nil, contextKey: appContextKey(bundleIdentifier: context.bundleIdentifier), origin: .paused)
         }
 
         if context.isSupportedBrowser, config.browserRulesEnabled, URLRuleMatcher.isBrowserNewTabURL(context.urlString) {
-            if let appRule = config.appRules.first(where: { $0.bundleIdentifier == context.bundleIdentifier && $0.isEnabled }),
+            if let appRule = enabledAppRule(for: context.bundleIdentifier, in: config.appRules),
                case .ignore = appRule.strategy {
-                return SwitchDecision(targetInputSourceID: nil, contextKey: appKey, origin: .ignored)
+                return SwitchDecision(targetInputSourceID: nil, contextKey: appContextKey(bundleIdentifier: context.bundleIdentifier), origin: .ignored)
             }
             switch config.browserNewTabStrategy {
             case .ignore:
@@ -114,7 +172,8 @@ public enum RuleResolver {
             }
         }
 
-        if let appRule = config.appRules.first(where: { $0.bundleIdentifier == context.bundleIdentifier && $0.isEnabled }) {
+        let appKey = appContextKey(bundleIdentifier: context.bundleIdentifier)
+        if let appRule = enabledAppRule(for: context.bundleIdentifier, in: config.appRules) {
             let origin = MatchOrigin.appRule(appRule.bundleIdentifier)
             switch appRule.strategy {
             case .fixed(let id):

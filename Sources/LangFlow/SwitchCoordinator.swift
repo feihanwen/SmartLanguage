@@ -686,8 +686,6 @@ public final class SwitchCoordinator: ObservableObject {
         managedNativeMenuBarIndicatorHidden = false
     }
 
-    // MARK: - Rule Mutations
-
     public func setAppRule(bundleID: String, appName: String, appPath: String?, strategy: RuleStrategy) {
         if let idx = config.appRules.firstIndex(where: { $0.bundleIdentifier == bundleID }) {
             config.appRules[idx].strategy = strategy
@@ -758,8 +756,6 @@ public final class SwitchCoordinator: ObservableObject {
         let normalized = domain.lowercased()
         return config.urlRules.first { $0.matchMode == .domain && $0.pattern.lowercased() == normalized }
     }
-
-    // MARK: - Settings
 
     public func setAppLanguage(_ language: AppLanguage) {
         guard config.appLanguage != language else { return }
