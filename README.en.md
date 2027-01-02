@@ -12,7 +12,7 @@ Native Swift · **~10 MB RAM · 0 Idle Wakeups · 0.1% CPU · 0% GPU** · 2.3 MB
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
-[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#privacy)
+[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · [繁體中文](README.zh-Hant.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md)
@@ -80,11 +80,14 @@ If macOS blocks first launch, run `xattr -cr /Applications/SmartLanguage.app`. U
 
 After installing, grant **Accessibility** permission in *System Settings → Privacy & Security*.
 
-> **Build & test from source**: `./scripts/bundle.sh` · `./scripts/test.sh` (requires Swift 6 / Xcode 16+ or Command Line Tools)
+> **Signing & Notarization**: Prebuilt releases are **ad-hoc signed and not notarized by Apple** (no paid Developer ID certificate yet), so macOS Gatekeeper may show a warning unless you use `install.sh` or `xattr -cr`. You can also audit and build from source: `./scripts/bundle.sh` · `./scripts/test.sh` (requires Swift 6 / Xcode 16+ or Command Line Tools).
 
-## Privacy
+## Privacy & Security
 
-100% local. Zero telemetry, zero network requests. Config lives in `~/Library/Application Support/SmartLanguage/`.
+100% local. Zero telemetry, zero network requests, no keylogging. Config lives in `~/Library/Application Support/SmartLanguage/`.
+
+- Full privacy policy: [PRIVACY.md](PRIVACY.md)
+- Security policy & notarization details: [SECURITY.md](SECURITY.md)
 
 ## License
 

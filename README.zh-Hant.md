@@ -12,7 +12,7 @@
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
-[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#隱私)
+[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
@@ -80,11 +80,14 @@ brew install --cask feihanwen/tap/smartlanguage
 
 安裝後，在「系統設定 → 隱私權與安全性 → 輔助使用」中授予權限即可使用。
 
-> **從原始碼建置與測試**：`./scripts/bundle.sh` · `./scripts/test.sh`（需 Swift 6 / Xcode 16+ 或 Command Line Tools）
+> **簽章與公證狀態**：目前預編譯安裝包為 **ad-hoc 簽章，尚未經過 Apple Notarization 公證**，首次開啟可能觸發 Gatekeeper 提示。也可從原始碼建置與測試：`./scripts/bundle.sh` · `./scripts/test.sh`（需 Swift 6 / Xcode 16+ 或 Command Line Tools）。
 
-## 隱私
+## 隱私與安全
 
-100% 本機執行，無聯網、無遙測。所有規則與記憶僅儲存在 `~/Library/Application Support/SmartLanguage/`。
+100% 本機執行，無聯網、無遙測、不記錄按鍵內容。所有規則與記憶僅儲存在 `~/Library/Application Support/SmartLanguage/`。
+
+- 完整隱私權政策：[PRIVACY.md](PRIVACY.md)（英文）
+- 安全政策：[SECURITY.md](SECURITY.md)（英文）
 
 ## 授權條款
 

@@ -12,7 +12,7 @@
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Download DMG](https://img.shields.io/badge/Download-v1.3%20.dmg-148FF5?style=flat-square&logo=apple&logoColor=white)](https://github.com/feihanwen/SmartLanguage/releases/latest)
-[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](#プライバシー)
+[![100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-30D158?style=flat-square)](PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md)
@@ -80,11 +80,14 @@ brew install --cask feihanwen/tap/smartlanguage
 
 インストール後、「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を許可すれば利用開始できます。
 
-> **ソースからビルド・テスト**：`./scripts/bundle.sh` · `./scripts/test.sh`（Swift 6 / Xcode 16+ または Command Line Tools が必要）
+> **署名・公証ステータス**：現在の配布バイナリは **ad-hoc 署名で、Apple の公証（Notarization）は未取得**です。初回起動時に Gatekeeper の警告が出る場合があります。ソースからビルド・テストすることもできます：`./scripts/bundle.sh` · `./scripts/test.sh`（Swift 6 / Xcode 16+ または Command Line Tools が必要）。
 
-## プライバシー
+## プライバシーとセキュリティ
 
-100% ローカル動作。通信・テレメトリは一切ありません。設定は `~/Library/Application Support/SmartLanguage/` に保存されます。
+100% ローカル動作。通信・テレメトリ・キーログは一切ありません。設定は `~/Library/Application Support/SmartLanguage/` に保存されます。
+
+- プライバシーポリシー：[PRIVACY.md](PRIVACY.md)（英語）
+- セキュリティポリシー：[SECURITY.md](SECURITY.md)（英語）
 
 ## ライセンス
 
